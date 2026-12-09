@@ -45,6 +45,21 @@ Hosted compatible chat endpoints are supported by setting `RGPT_LLM_PROVIDER=hos
 
 ## Verification
 
+The six-paper runner uses the predecessor's ordered Level 2 selection in
+`configs/six_paper_level2.json`. It acquires current sources, checkpoints each
+paper and writes the six V2 records under `outputs/six-paper/<run-id>/`.
+The matching index lives under `data/six-paper/<run-id>/chroma/`.
+Use the existing `.venv-gpu`, cached BGE-M3 and local Ollama model.
+
+```powershell
+& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m scripts.six_paper --run-id my-level2-run --device cuda
+& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m scripts.six_paper --run-id my-level2-run --device cuda --verify
+```
+
+For an interrupted run, repeat the first command with `--resume` and the same
+run ID and device. See `manifest.json` for source versions when available,
+hashes, stage outcomes and the results of reopening and querying the index.
+
 ```powershell
 .venv\Scripts\python.exe -B -m pytest -p no:cacheprovider tests -q --junitxml=outputs/pytest.xml
 .venv\Scripts\python.exe -B -m scripts.record_tests outputs/pytest.xml

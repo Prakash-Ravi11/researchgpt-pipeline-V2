@@ -1,5 +1,82 @@
 # Progress
 
+### Checkpoint isolation and clean test reproduction - 2026-12-09
+
+New six-paper checkpoints record the run ID, canonical paper ID, approved
+input-manifest digest and source fingerprint. The fingerprint includes external
+IDs, provider, selected URL, source version, representation, acquisition status
+and the full-document or abstract SHA-256 when available. The run manifest
+records the fingerprint and checkpoint payload digest before the checkpoint
+is published. Resume validates the authorized prefix and indexed chunk payloads
+before updating the manifest. Tests cover foreign runs, conflicting source
+metadata, wrong paper IDs, an edited approved manifest, zero-chunk failures and
+interruption on either side of checkpoint publication.
+
+The exact [clean offline test commands](TESTING.md#clean-windows-offline-regression-suite)
+were exercised in a fresh Windows x64 CPython 3.13.6 virtual environment
+with no inherited site packages or decoder overlay. Installed CPU PyTorch
+2.8.0+cpu, Transformers 4.55.2, tokenizers 0.21.4, Chroma 1.1.1, FileLock
+4.2.4, lm-format-enforcer 0.11.3 and interegular 0.3.3. `pip check` passed.
+The focused suite passed 17 tests in 9.58 seconds. The full suite passed 190
+tests in 45.98 seconds with zero failures, errors or skips and one existing
+Starlette/AnyIO warning. JUnit and pip freeze are in
+`outputs/six-paper-clean-validation/scratch/`.
+
+All 13 files from the completed run and its index retained their SHA-256 hashes.
+The JSON still validates as six `ExtractedPaper` records, and a fresh process
+reopened a byte-for-byte index copy and searched all six papers with persisted
+vectors. The index contains 937 normalized 1,024-dimensional vectors.
+Resume requires the new checkpoint format. The completed six-paper run remains
+available as a verified archive. Branch head remains `9b3a18a` and staging is empty.
+
+### Six-paper JSON and persistent retrieval index - 2026-12-09
+
+Ran the predecessor's exact Level 2 six in order on the V2 feature branch.
+`configs/six_paper_level2.json` resolves the six full canonical IDs against
+the predecessor's `canonical60.json`. The run used current acquisition,
+the pinned cached BGE-M3 revision and bounded local Ollama Qwen2.5:7b.
+`scripts.six_paper` checkpoints each paper and supports resuming the run
+and reopening the dedicated index in a fresh process.
+
+| Paper ID prefix | Current acquisition | Extraction | Chunks |
+| --- | --- | --- | ---: |
+| `2009dbb5` | Full text, arXiv `2503.18174v1` PDF | `PARTIAL` | 108 |
+| `ef1e4a16` | Full text, OpenAlex-resolved PDF | `EXTRACTION_FAILED` | 165 |
+| `0549e2e9` | Full text, Crossref-resolved publisher PDF | `PARTIAL` | 373 |
+| `c1e75f6f` | OpenAlex abstract only | `PARTIAL` | 1 |
+| `18ded60e` | OpenAlex abstract only | `PARTIAL` | 1 |
+| `f3b06a91` | Full text, arXiv `2411.07396v1` PDF | `PARTIAL` | 289 |
+
+The second paper's Ollama request returned HTTP 500 and the local runner log
+recorded native exit `0xc0000409`. Its 165 source chunks and failure record
+were retained. The five partial results contain 34 returned field values and
+zero returned scientific tuples. Independent scientific accuracy is unmeasured.
+Publisher PDF versions without a detected version label are null in the manifest.
+The first offline suite exposed an abstract-provider labeling defect. Fixed
+the fallback source label and resumed the live run from the saved first-paper
+checkpoint. Real abstract results and their indexed sources now identify OpenAlex.
+
+The final `outputs/six-paper/level2-current-20261209-01/evidence_results.json`
+validates as six ordered `ExtractedPaper` records. Its adjacent `manifest.json`
+records source validation, hashes, model and stage outcomes. Fresh-process
+verification of `data/six-paper/level2-current-20261209-01/chroma/` confirmed
+937 normalized 1024-dimensional vectors, stable chunk payloads and same-paper
+retrieval for all six IDs. Returned source references resolve to stored chunks.
+
+```powershell
+& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -u -m scripts.six_paper --run-id level2-current-20261209-01 --device cuda
+& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -u -m scripts.six_paper --run-id level2-current-20261209-01 --device cuda --resume
+& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -u -m scripts.six_paper --run-id level2-current-20261209-01 --device cuda --verify
+```
+
+Focused offline suite passed 18 tests. The final full offline suite passed
+178 tests in 28.50 seconds with one existing Starlette/AnyIO deprecation
+warning. The offline persistence test uses synthetic documents and model
+doubles. The real batch and index reopening are recorded separately above.
+The current [clean offline test setup](TESTING.md#clean-windows-offline-regression-suite)
+replaces the historical decoder overlay and scratch setup.
+The branch head remains `9b3a18a`. Runtime artifacts are ignored by Git.
+
 ### Teammate publication review - 2026-11-15
 
 Explicit user authorization covers pushing the existing feature branch and

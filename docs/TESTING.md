@@ -1,5 +1,58 @@
 # Executed validation and limits
 
+## Clean Windows offline regression suite
+
+Use standard CPython 3.13.6 x64 on Windows for the reproduced setup. Install
+Python with the Windows `py` launcher before running the commands from the
+repository root. Initial setup needs access to PyPI and the official PyTorch
+CPU wheel index. The test run uses checked-in fixtures, CPU PyTorch tensors and
+injected model responses. It requires no GPU, Ollama, model weights, tokenizer
+downloads, Kaggle access or pre-existing ignored decoder directory.
+
+The `retrieval` and `hybrid` extras install Chroma, FileLock, NumPy,
+sentence-transformers and rank-bm25. The `inference` extra installs the pinned
+`lm-format-enforcer` and `interegular` decoder packages. The `test` extra
+installs pytest and HTTPX. `requirements-tested.txt` constrains the tested
+direct dependency versions. The setup also pins the PyTorch, Transformers and
+tokenizers versions used by the decoding tests. Keep the dependency import check
+so a missing optional package cannot turn part of this run into a skip.
+
+```powershell
+$cleanRun = 'outputs/six-paper-clean-validation'
+if (Test-Path -LiteralPath $cleanRun) { throw 'Choose a fresh clean-validation directory' }
+New-Item -ItemType Directory -Path "$cleanRun/scratch" -Force | Out-Null
+Remove-Item Env:PYTHONPATH,Env:PYTHONHOME -ErrorAction SilentlyContinue
+$env:PYTHONNOUSERSITE = '1'
+py -3.13 -m venv "$cleanRun/venv"
+if ($LASTEXITCODE -ne 0) { throw 'Virtual environment creation failed' }
+$cleanPython = "$cleanRun/venv/Scripts/python.exe"
+& $cleanPython --version
+& $cleanPython -m pip --isolated install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu 'torch==2.8.0+cpu'
+if ($LASTEXITCODE -ne 0) { throw 'CPU PyTorch installation failed' }
+& $cleanPython -m pip --isolated install --no-cache-dir --index-url https://pypi.org/simple --constraint requirements-tested.txt 'transformers==4.55.2' 'tokenizers==0.21.4' -e '.[retrieval,hybrid,inference,test]'
+if ($LASTEXITCODE -ne 0) { throw 'Project dependency installation failed' }
+& $cleanPython -m pip check
+if ($LASTEXITCODE -ne 0) { throw 'Installed dependencies are inconsistent' }
+& $cleanPython -B -c "import rank_bm25, torch, transformers, chromadb, lmformatenforcer, interegular, filelock"
+if ($LASTEXITCODE -ne 0) { throw 'A required test dependency is missing' }
+$env:HF_HUB_OFFLINE = '1'
+$env:TRANSFORMERS_OFFLINE = '1'
+$env:PYTEST_DISABLE_PLUGIN_AUTOLOAD = '1'
+$env:ANONYMIZED_TELEMETRY = 'False'
+& $cleanPython -X utf8 -B -m pytest -p no:cacheprovider tests/test_six_paper.py -q --tb=short --basetemp="$cleanRun/scratch/focused-tmp" --junitxml="$cleanRun/scratch/focused.xml"
+if ($LASTEXITCODE -ne 0) { throw 'Checkpoint regression suite failed' }
+& $cleanPython -X utf8 -B -m pytest -p no:cacheprovider tests -q --tb=short --basetemp="$cleanRun/scratch/full-tmp" --junitxml="$cleanRun/scratch/full.xml"
+if ($LASTEXITCODE -ne 0) { throw 'Full offline suite failed' }
+```
+
+Pytest creates each base temp directory underneath the explicit `scratch`
+parent. On the managed Windows sandbox, the documented filesystem permission
+issue can prevent pytest from using its mode-0700 temporary directories.
+The reproduced run used ordinary Windows filesystem permissions with all
+pytest files confined to the ignored scratch directory.
+
+## Saved local validation checkpoints
+
 Saved Kaggle recovery: **173 passed**,0 failed/skipped,24.61s, one existing
 dependency deprecation warning. Exact executed interpreter/command/per-test
 scope is docs/evidence/kaggle_recovery_tests.json. Actual1583-byte raw response

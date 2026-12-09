@@ -1,0 +1,55 @@
+{
+  "predecessor_commit": "2d61f3ca6dbdce959381fb891850ad94b52553af",
+  "selection": "experiments/document_evidence_pipeline/benchmark_canonical.py:LEVEL2_IDS",
+  "identity_manifest": "reproducibility/manifests/canonical60.json",
+  "papers": [
+    {
+      "paper_id": "2009dbb5f2903221c2452ecde1d9b5be2fb5fcfd",
+      "title": "GINGER: Grounded Information Nugget-Based Generation of Responses",
+      "externalIds": {
+        "DOI": "10.1145/3726302.3730166",
+        "ArXiv": "2503.18174"
+      }
+    },
+    {
+      "paper_id": "ef1e4a1671918fbed15a7a0e3996fe3dbd8bffc4",
+      "title": "A Scalable Retrieval-Augmented Generation Pipeline for Domain-Specific Knowledge Applications",
+      "externalIds": {
+        "DOI": "10.51584/ijrias.2025.1010000014"
+      },
+      "publisher_pdf_url": "https://rsisinternational.org/journals/ijrias/download_pdf.php?id=714"
+    },
+    {
+      "paper_id": "0549e2e9e6bec759723fded85a49c2c076b6a978",
+      "title": "A hybrid pipeline for carotid artery segmentation using YOLOv11n and contour models",
+      "externalIds": {
+        "DOI": "10.1038/s41598-026-41007-2",
+        "PubMedCentral": "13018575"
+      },
+      "publisher_pdf_url": "https://www.nature.com/articles/s41598-026-41007-2.pdf"
+    },
+    {
+      "paper_id": "c1e75f6f1819ef2b0ebad2f9f4b290cc7c4a3b65",
+      "title": "Advancing Retrieval-Augmented Generation for Financial Question Answering",
+      "externalIds": {
+        "DOI": "10.1109/MERCon67903.2025.11217080"
+      },
+      "institutional_item": "87e089c2-726e-4440-9715-34260872d2dd"
+    },
+    {
+      "paper_id": "18ded60eea5012332f14e542be7282525cda2632",
+      "title": "Towards Optimized Retrieval-Augmented Generation: A Comprehensive Survey",
+      "externalIds": {
+        "DOI": "10.1109/ICTAACS69003.2025.11399325"
+      }
+    },
+    {
+      "paper_id": "f3b06a91470232d1587b194e2bc82fa9a50f3c9f",
+      "title": "Toward Optimal Search and Retrieval for RAG",
+      "externalIds": {
+        "DOI": "10.48550/arXiv.2411.07396",
+        "ArXiv": "2411.07396"
+      }
+    }
+  ]
+}

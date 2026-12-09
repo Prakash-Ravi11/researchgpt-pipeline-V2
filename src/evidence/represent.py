@@ -716,7 +716,7 @@ def build_document(acq_record: dict[str, Any], data: bytes | None,
     elif fallback_abstract:
         fallback_abstract = fallback_abstract.strip()
         blocks = [{
-            "block_id": f"{pid}:0", "paper_id": pid, "source": "semantic_scholar",
+            "block_id": f"{pid}:0", "paper_id": pid, "source": acq_record.get("source") or "semantic_scholar",
             "representation": "abstract", "section": "abstract", "subsection": None,
             "page_or_node": "metadata/abstract", "block_type": "abstract",
             "char_start": 0, "char_end": len(fallback_abstract), "text": fallback_abstract.strip(),
