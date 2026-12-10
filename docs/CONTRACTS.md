@@ -15,7 +15,7 @@ model/config/source identities and completion metadata. Only locally registered
 inputs authorize source verification. POST /api/inference/import takes project_id,
 package_id and result_archive_base64; replacement trusted packets are forbidden.
 Response remains ExtractedPaper, with accepted/withheld/ambiguous/failed states.
-See kaggle/INFERENCE.md and docs/examples/semantic_import_response.json.
+See kaggle/INFERENCE.md and research/examples/semantic_import_response.json.
 
 ## Accuracy-v1 additive contract
 

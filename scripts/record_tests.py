@@ -11,7 +11,7 @@ from pathlib import Path
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("junit", type=Path)
-    parser.add_argument("--output", type=Path, default=Path("docs/evidence/test_results.json"))
+    parser.add_argument("--output", type=Path, default=Path("research/evidence/test_results.json"))
     args = parser.parse_args()
     root = ET.parse(args.junit).getroot()
     packages = ["pydantic", "fastapi", "uvicorn", "requests", "PyMuPDF", "PyYAML", "tqdm", "chromadb",

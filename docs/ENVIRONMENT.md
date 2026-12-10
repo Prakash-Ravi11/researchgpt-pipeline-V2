@@ -9,8 +9,8 @@ without replacing base Torch or NumPy or invoking ensurepip. Actual dependency,
 interpreter and GPU/NF4 checks run in fresh child processes and must pass before
 weights. Linux wheels/declared requirements are inspected, not clean-runtime
 validated. Local .venv/.venv-gpu/global packages/requirements-gpu.lock unchanged.
-See KAGGLE_RECOVERY_REPORT.md, kaggle/requirements-kaggle-cu130.txt and
-KAGGLE_RECOVERY_CELLS.md. The older profiles below remain historical evidence.
+See research/reports/KAGGLE_RECOVERY_REPORT.md, kaggle/requirements-kaggle-cu130.txt and
+research/reports/KAGGLE_RECOVERY_CELLS.md. The older profiles below remain historical evidence.
 
 Semantic/offload uses the exact same local .venv-gpu interpreter and validated
 requirements-gpu.lock. No global/old-environment changes or framework installs.
@@ -24,7 +24,7 @@ Remote model/environment execution remains NOT EXECUTED, not locally validated.
 Accuracy-v1 uses the same local `.venv-gpu` and unchanged validated lock.
 No new Windows framework/global installation. Local consolidated tests110 pass;
 post-fix targeted20 pass separately. Actual new API run fails at the bounded
-Qwen deadline; do not describe it as successful extraction. See ACCURACY_REPORT.md.
+Qwen deadline; do not describe it as successful extraction. See research/reports/ACCURACY_REPORT.md.
 
 Remote isolated parser/extractor setup, exact candidate requirements/model
 commits, private input mounts and local replay are in `kaggle/README.md`.
@@ -45,7 +45,7 @@ are:
 
 ```powershell
 & '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m pytest -p no:cacheprovider tests -q --tb=short --junitxml=outputs/sprint/final-pytest.xml
-& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m scripts.record_tests outputs/sprint/final-pytest.xml --output docs/evidence/sprint_tests.json
+& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m scripts.record_tests outputs/sprint/final-pytest.xml --output research/evidence/sprint_tests.json
 & '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m scripts.evaluate --output outputs/sprint/fixture_evaluation.json
 & '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m scripts.sprint_checkpoint --output outputs/sprint/checkpoint
 & '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m scripts.validate_real_paper --output outputs/sprint/gpu-bounded-table-v1 --device cuda --generation-profile bounded --representation-profile table_context_v1 --retrieval table_aware_v1 --context table_aware_v1 --full-rank-trace
@@ -133,7 +133,7 @@ BGE encode including load/measurement 14.467 seconds; indexing 14.954 seconds; O
 
 Actual BGE token lengths: min 3, median 7, p95 101.45, max 256, mean 25.30; none clipped at embedding limit 1024. These are BGE-tokenizer lengths, not estimates of Qwen tokens. Retrieval union 134 chunks; 67 delivered, 67 dropped, one partial. Context 2500 words. Actual Qwen usage is supplied by the service above.
 
-Nine generated candidates: one qualitative future_scope excerpt returned; eight withheld, zero verified numerical tuples. Independently validated scientific accuracy is NOT established. Full classification and limitations: RECOVERY_REPORT.md.
+Nine generated candidates: one qualitative future_scope excerpt returned; eight withheld, zero verified numerical tuples. Independently validated scientific accuracy is NOT established. Full classification and limitations: research/reports/RECOVERY_REPORT.md.
 
 ## Reproduce from the validated lock
 
@@ -148,4 +148,4 @@ Nine generated candidates: one qualitative future_scope excerpt returned; eight 
 
 If the single-stream CUDA transfer stalls, first use the checked-range downloader and install its verified wheel, then install the lock (the exact torch version is already satisfied). Scientific model files remain outside Git in the existing cache. Never use the original .venv for the recovered GPU path or a global pip command.
 
-Final full suite: **75 passed, 0 failed, 0 skipped, 1 Starlette/AnyIO deprecation warning in 4.16s**. No dependency changes were made merely to suppress that warning. Both `.venv` and global Python remain unchanged. Raw execution/probe/install/test traces stay in ignored outputs; compact evidence is in docs/evidence/recovery_*.json. No push, merge, PR or 60-paper rerun.
+Final full suite: **75 passed, 0 failed, 0 skipped, 1 Starlette/AnyIO deprecation warning in 4.16s**. No dependency changes were made merely to suppress that warning. Both `.venv` and global Python remain unchanged. Raw execution/probe/install/test traces stay in ignored outputs; compact evidence is in research/evidence/recovery_*.json. No push, merge, PR or 60-paper rerun.
