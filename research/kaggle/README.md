@@ -3,10 +3,18 @@
 **Experimental development setup.** Clean Kaggle end-to-end inference and
 scientific validation remain pending. Later experimental/audited notebook
 changes require repository review and tests before integration. See the
-[teammate review status](../research/reports/REVIEW_STATUS.md).
+[teammate review status](../reports/REVIEW_STATUS.md).
 
-Current recovery: [INFERENCE.md](INFERENCE.md), [actual artifact report](../research/reports/KAGGLE_RECOVERY_REPORT.md)
-and [complete next cell code](../research/reports/KAGGLE_RECOVERY_CELLS.md). Use the prepared
+**Code layout.** Since 2026-12-10 the runner code lives in `research/kaggle/` and
+packages exported from now on run it as `python -m research.kaggle.<module>`.
+Packages exported earlier, including v2-v4 and
+`matched-reviewed-scope-package`, still contain the old top-level `kaggle/`
+layout. Inside those packages, run `python -m kaggle.<module>` and install
+requirements from `kaggle/requirements-*.txt`.
+`research.scripts.build_recovery_notebook` detects the layout automatically.
+
+Current recovery: [INFERENCE.md](INFERENCE.md), [actual artifact report](../reports/KAGGLE_RECOVERY_REPORT.md)
+and [complete next cell code](../reports/KAGGLE_RECOVERY_CELLS.md). Use the prepared
 semantic_inference_recovery_v4.ipynb and its new private manifest/bin transport.
 The actual run02 failed schema validation after generation; v4 has not run on
 Kaggle. Original/v3 notebooks and the commands/status below are retained as
@@ -19,7 +27,7 @@ was uploaded. Windows `.venv-gpu`, the old `.venv` and global Python are intact.
 Generate inputs locally with the exact repository interpreter:
 
 ```powershell
-& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m scripts.prepare_accuracy_job --retrieval-run outputs/accuracy/gpu-api-selection-v1/execution.json --output outputs/accuracy/matched-reviewed-scope-package
+& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m research.scripts.prepare_accuracy_job --retrieval-run outputs/accuracy/gpu-api-selection-v1/execution.json --output outputs/accuracy/matched-reviewed-scope-package
 ```
 
 The exporter makes code.zip, packet.json, input-manifest.json and SHA256s.
@@ -41,9 +49,9 @@ the extracted repository. Keep parser and model environments separate:
 ```bash
 python3 -m venv /kaggle/working/rgpt-parser
 /kaggle/working/rgpt-parser/bin/python -m pip install torch==2.8.0+cu126 --index-url https://download.pytorch.org/whl/cu126
-/kaggle/working/rgpt-parser/bin/python -m pip install -r kaggle/requirements-parser.txt
+/kaggle/working/rgpt-parser/bin/python -m pip install -r research/kaggle/requirements-parser.txt
 /kaggle/working/rgpt-parser/bin/python -m pip check
-/kaggle/working/rgpt-parser/bin/python -m kaggle.run_accuracy parser --manifest /kaggle/input/rgpt-private-code/input-manifest.json --device 0 --output /kaggle/working/parser-run-01
+/kaggle/working/rgpt-parser/bin/python -m research.kaggle.run_accuracy parser --manifest /kaggle/input/rgpt-private-code/input-manifest.json --device 0 --output /kaggle/working/parser-run-01
 ```
 
 Docling 2.148.0 / TableFormer ACCURATE / native-cell matching is the selected
@@ -58,11 +66,11 @@ review. This dependency set is pinned but not remotely installation-tested.
 ```bash
 python3 -m venv /kaggle/working/rgpt-extract
 /kaggle/working/rgpt-extract/bin/python -m pip install torch==2.8.0+cu126 --index-url https://download.pytorch.org/whl/cu126
-/kaggle/working/rgpt-extract/bin/python -m pip install -r kaggle/requirements-extraction.txt
+/kaggle/working/rgpt-extract/bin/python -m pip install -r research/kaggle/requirements-extraction.txt
 /kaggle/working/rgpt-extract/bin/python -m pip check
-/kaggle/working/rgpt-extract/bin/python -m kaggle.run_accuracy extractor --packet /kaggle/input/rgpt-private-code/packet.json --model qwen3-8b --device 0 --output /kaggle/working/qwen3-8b-run-01
+/kaggle/working/rgpt-extract/bin/python -m research.kaggle.run_accuracy extractor --packet /kaggle/input/rgpt-private-code/packet.json --model qwen3-8b --device 0 --output /kaggle/working/qwen3-8b-run-01
 # Optional second candidate, sequentially after the first process exits:
-/kaggle/working/rgpt-extract/bin/python -m kaggle.run_accuracy extractor --packet /kaggle/input/rgpt-private-code/packet.json --model qwen3-14b --device 0 --output /kaggle/working/qwen3-14b-run-01
+/kaggle/working/rgpt-extract/bin/python -m research.kaggle.run_accuracy extractor --packet /kaggle/input/rgpt-private-code/packet.json --model qwen3-14b --device 0 --output /kaggle/working/qwen3-14b-run-01
 ```
 
 Qwen3 candidates are Apache-2.0, pinned to the model commits in models.json,
@@ -81,7 +89,7 @@ model artifacts before reuse. Reapply the host gate locally using the trusted
 **local** packet and its locally recorded SHA, not a packet modified remotely:
 
 ```powershell
-& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m scripts.replay_accuracy_packet outputs/accuracy/matched-reviewed-scope-package/packet.json downloaded-candidates.json --expected-packet-sha256 TRUSTED_LOCAL_PACKET_SHA256 --output outputs/accuracy/replayed-result.json
+& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m research.scripts.replay_accuracy_packet outputs/accuracy/matched-reviewed-scope-package/packet.json downloaded-candidates.json --expected-packet-sha256 TRUSTED_LOCAL_PACKET_SHA256 --output outputs/accuracy/replayed-result.json
 ```
 
 The same bundle/span/source/version verifier runs on replay. Raw generation,

@@ -90,10 +90,10 @@ $env:PYTHONPATH = (Resolve-Path outputs/qwen-contract/validation-deps).Path
 ```
 
 New environments can install the inference extra (or the two decoder pins from
-kaggle/requirements-extraction.txt) in isolation before these tests.
+research/kaggle/requirements-extraction.txt) in isolation before these tests.
 
 Private-notebook handoff validation: .venv-gpu Python 3.13.6 parsed all 6 code
-cells in kaggle/semantic_inference.ipynb, confirmed empty execution counts/outputs,
+cells in research/kaggle/semantic_inference.ipynb, confirmed empty execution counts/outputs,
 and executed configuration/bootstrap against a temporary copy of the actual
 five-file package. Input discovery, retained SHA validation and code extraction
 passed; missing/duplicate matching manifests were rejected. Evidence:
@@ -148,9 +148,9 @@ Managed Windows sandbox creates inaccessible mode-0700 pytest/temp-package direc
 Other executed checks:
 
 - Real `uvicorn api.main:app --host 127.0.0.1 --port 8000` startup; actual HTTP health/OpenAPI 200; invalid-content response ACQUISITION_FAILED; missing job 404. Server was stopped after checks. No frontend/browser user flow was migrated.
-- Real arXiv acquisition/parsing via `scripts.smoke_live --model`; metadata 429 fallback successful; full-model boundary failed on torch native import. Treat as INTEGRATION acquisition/parsing success plus failed END-TO-END attempt, never successful E2E.
-- `scripts.smoke_llm` and constrained follow-up: actual local Qwen on synthetic source text, no retrieval, actual token counters; full outputs and host verification saved in research/evidence. No independently annotated extraction-accuracy claims.
-- `scripts.evaluate`: four implemented fixture/replay configurations; scoring frozen in commit 4e07561 before execution. Large corpus/model experiment not run.
+- Real arXiv acquisition/parsing via `research.scripts.smoke_live --model`; metadata 429 fallback successful; full-model boundary failed on torch native import. Treat as INTEGRATION acquisition/parsing success plus failed END-TO-END attempt, never successful E2E.
+- `research.scripts.smoke_llm` and constrained follow-up: actual local Qwen on synthetic source text, no retrieval, actual token counters; full outputs and host verification saved in research/evidence. No independently annotated extraction-accuracy claims.
+- `research.scripts.evaluate`: four implemented fixture/replay configurations; scoring frozen in commit 4e07561 before execution. Large corpus/model experiment not run.
 
 ## Recovered environment checkpoint
 

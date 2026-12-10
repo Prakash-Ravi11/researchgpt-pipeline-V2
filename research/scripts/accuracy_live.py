@@ -18,7 +18,7 @@ from pipeline.extraction.profiles import local_client
 from pipeline.extraction.selection import schema
 from pipeline.retrieval.index import BGEEncoder,ChromaIndex
 from pipeline.service import EvidencePipeline
-from scripts.validate_real_paper import Monitor,snapshot,save
+from research.scripts.validate_real_paper import Monitor,snapshot,save
 from shared.schemas import Paper
 
 

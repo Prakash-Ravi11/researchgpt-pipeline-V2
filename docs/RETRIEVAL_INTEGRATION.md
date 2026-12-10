@@ -9,7 +9,7 @@ metric and nullable unit; relations and spans support citation navigation.
 Returned scientific_tuple.dataset is a compatibility alias of benchmark, not
 the language code. review_status remains needs_human_review until human review.
 
-For remote generation, register the original package using scripts.inference_package
+For remote generation, register the original package using research.scripts.inference_package
 register. POST /api/inference/import with project_id, package_id and base64
 result.zip. Unknown registered input returns404; malformed archives return422;
 integrity/schema/config failures return explicit EXTRACTION_FAILED with FAILED

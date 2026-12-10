@@ -15,7 +15,7 @@ model/config/source identities and completion metadata. Only locally registered
 inputs authorize source verification. POST /api/inference/import takes project_id,
 package_id and result_archive_base64; replacement trusted packets are forbidden.
 Response remains ExtractedPaper, with accepted/withheld/ambiguous/failed states.
-See kaggle/INFERENCE.md and research/examples/semantic_import_response.json.
+See research/kaggle/INFERENCE.md and research/examples/semantic_import_response.json.
 
 ## Accuracy-v1 additive contract
 
@@ -36,7 +36,7 @@ by all linked refs rather than a fabricated combined quotation.
 materializes source anchors and verifies original offsets, hashes, structure,
 range, attribution and delivery. Wrong IDs/versions/headers/rows/datasets/units
 remain rejected. The original single-span route remains supported.
-See RETRIEVAL_INTEGRATION.md and kaggle/README.md for request and replay use.
+See RETRIEVAL_INTEGRATION.md and research/kaggle/README.md for request and replay use.
 
 ## Sprint additive contracts
 

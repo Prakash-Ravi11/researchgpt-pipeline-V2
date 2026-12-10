@@ -12,7 +12,7 @@ from pipeline import service
 from pipeline.extraction.prompt import FIELDS
 from pipeline.parsing.documents import process
 from pipeline.retrieval.index import ChromaIndex
-from scripts import six_paper
+from research.scripts import six_paper
 from shared.interfaces import AcquiredDocument
 from shared.schemas import ExtractedPaper, LLMResponse, Paper
 from tests.helpers import TinyEncoder
@@ -287,7 +287,7 @@ def test_persistence_across_processes_and_project_isolation(tmp_path):
     subprocess.run([sys.executable, "-B", "-c", """
 from pathlib import Path
 import sys
-from scripts.six_paper import read_json, verify_index
+from research.scripts.six_paper import read_json, verify_index
 from shared.schemas import ExtractedPaper
 from pipeline.retrieval.index import ChromaIndex
 from tests.helpers import TinyEncoder

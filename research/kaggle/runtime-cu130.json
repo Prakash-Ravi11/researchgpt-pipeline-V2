@@ -5,7 +5,7 @@
   "torch_cuda": "13.0",
   "device_name_contains": "T4",
   "minimum_free_bytes": 9000000000,
-  "requirements_file": "kaggle/requirements-kaggle-cu130.txt",
+  "requirements_file": "research/kaggle/requirements-kaggle-cu130.txt",
   "overlay_pins": {
     "transformers": "4.55.2",
     "tokenizers": "0.21.4",

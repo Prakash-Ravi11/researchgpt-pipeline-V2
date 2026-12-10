@@ -1,6 +1,6 @@
 """Bounded real-paper smoke; generated document/index/model outputs stay ignored.
 
-Run from repository root: python -m scripts.smoke_live [--model]
+Run from repository root: python -m research.scripts.smoke_live [--model]
 Not an accuracy evaluation; no independent annotations.
 """
 import argparse

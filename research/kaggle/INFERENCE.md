@@ -5,10 +5,18 @@ the committed version. Clean Kaggle environment/GPU execution, end-to-end
 inference and scientific validation remain pending. Later experimental/audited
 notebook changes require repository review and tests before integration. The
 private packages referenced below stay local and require separate preparation
-for another teammate's checkout. See the [review status](../research/reports/REVIEW_STATUS.md).
+for another teammate's checkout. See the [review status](../reports/REVIEW_STATUS.md).
+
+**Code layout.** Since 2026-12-10 the runner code lives in `research/kaggle/` and
+packages exported from now on run it as `python -m research.kaggle.<module>`.
+Packages exported earlier, including v2-v4 and
+`matched-reviewed-scope-package`, still contain the old top-level `kaggle/`
+layout. Inside those packages, run `python -m kaggle.<module>` and install
+requirements from `kaggle/requirements-*.txt`.
+`research.scripts.build_recovery_notebook` detects the layout automatically.
 
 The actual second Qwen3-8B run generated349 tokens/EOS but failed the source-ID
-schema in all ten fields. See [the artifact/audit report](../research/reports/KAGGLE_RECOVERY_REPORT.md).
+schema in all ten fields. See [the artifact/audit report](../reports/KAGGLE_RECOVERY_REPORT.md).
 The v4 corrected inference is **NOT EXECUTED**. Original v2/v3 inputs, manifests,
 notebooks and both historical attempts must be preserved.
 
@@ -17,7 +25,7 @@ notebooks and both historical attempts must be preserved.
 Canonical input: `outputs/kaggle-recovery/offload-package-v4`.
 Transport download: `outputs/kaggle-recovery/inference-input-v4.zip`.
 Notebook: [semantic_inference_recovery_v4.ipynb](semantic_inference_recovery_v4.ipynb).
-Complete replacement cells: [research/reports/KAGGLE_RECOVERY_CELLS.md](../research/reports/KAGGLE_RECOVERY_CELLS.md).
+Complete replacement cells: [research/reports/KAGGLE_RECOVERY_CELLS.md](../reports/KAGGLE_RECOVERY_CELLS.md).
 Actual package ID, code commit and retained manifest SHA:
 `research/evidence/kaggle_recovery_package.json`; the notebook embeds the same SHA.
 
@@ -90,8 +98,8 @@ Choose fresh destinations if these paths already exist; never overwrite history.
 The supplied ready artifacts do not require another export.
 
 ```powershell
-& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m scripts.inference_package export --retrieval-run outputs/accuracy/gpu-api-selection-v1/execution.json --model qwen3-8b --environment-profile kaggle-t4-cu130-v1 --output outputs/kaggle-recovery/offload-package-v4
-& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m scripts.build_recovery_notebook --input outputs/kaggle-recovery/offload-package-v4 --notebook kaggle/semantic_inference_recovery_v4.ipynb --instructions research/reports/KAGGLE_RECOVERY_CELLS.md --attempt 03
+& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m research.scripts.inference_package export --retrieval-run outputs/accuracy/gpu-api-selection-v1/execution.json --model qwen3-8b --environment-profile kaggle-t4-cu130-v1 --output outputs/kaggle-recovery/offload-package-v4
+& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m research.scripts.build_recovery_notebook --input outputs/kaggle-recovery/offload-package-v4 --notebook research/kaggle/semantic_inference_recovery_v4.ipynb --instructions research/reports/KAGGLE_RECOVERY_CELLS.md --attempt 03
 ```
 
 Code changes require a newly committed/tested source snapshot, new archive,
@@ -109,7 +117,7 @@ below are created by the tools and must not already exist.
 $rgptRecovery = Get-Content research/evidence/kaggle_recovery_package.json -Raw | ConvertFrom-Json
 $rgptDownloadedDebug = Read-Host 'Full local path to downloaded rgpt-codex-debug-03.zip'
 & '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -c "import sys,zipfile; from pathlib import Path; from pipeline.inference.packages import unpack_result,MAX_RESULT_BYTES; z=zipfile.ZipFile(sys.argv[1]); assert z.getinfo('result.zip').file_size<=MAX_RESULT_BYTES; unpack_result(z.read('result.zip'),Path(sys.argv[2])); z.close()" $rgptDownloadedDebug outputs/kaggle-recovery/downloaded-result-03
-& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m scripts.inference_package import outputs/kaggle-recovery/offload-package-v4 outputs/kaggle-recovery/downloaded-result-03 --expected-input-sha256 $rgptRecovery.input_manifest_sha256 --output outputs/kaggle-recovery/verified-result-03
+& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m research.scripts.inference_package import outputs/kaggle-recovery/offload-package-v4 outputs/kaggle-recovery/downloaded-result-03 --expected-input-sha256 $rgptRecovery.input_manifest_sha256 --output outputs/kaggle-recovery/verified-result-03
 ```
 
 If result.zip is absent, retain setup diagnostics and stop. Import checks both
