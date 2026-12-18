@@ -51,6 +51,27 @@ issue can prevent pytest from using its mode-0700 temporary directories.
 The reproduced run used ordinary Windows filesystem permissions with all
 pytest files confined to the ignored scratch directory.
 
+## Continuous integration
+
+`.github/workflows/ci.yml` runs the same offline suite on GitHub-hosted Ubuntu
+with Python 3.11 and 3.13. It runs on every push to `main`,
+`feature/evidence-pipeline-integration` and `rest-of-the-implementations`, on
+`chore/**`, `ci/**`, `feat/**` and `deploy/**` branches, on pull requests into
+`main` or `rest-of-the-implementations`, and on manual dispatch. Each job does
+the following:
+
+1. Installs CPU PyTorch 2.8.0.
+2. Installs the project extras with `requirements-tested.txt`, plus the pinned
+   Transformers and tokenizers versions.
+3. Runs `pip check` and the required-import check.
+4. Runs the full suite with the offline environment variables above.
+5. Starts `uvicorn api.main:app` and requires `GET /health` to return
+   `status: ok`.
+
+JUnit results are uploaded as a build artifact. The workflow needs no GPU,
+model weights, Ollama, Kaggle access or secrets. A frontend build job will be
+added when the product frontend lands in this repository.
+
 ## Saved local validation checkpoints
 
 Saved Kaggle recovery: **173 passed**,0 failed/skipped,24.61s, one existing

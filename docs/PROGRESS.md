@@ -1,5 +1,38 @@
 # Progress
 
+### GitHub Actions CI - 2026-12-18
+
+Branch `ci/github-actions`, created from `rest-of-the-implementations` at
+`915bf13`. The goal is that work from both contributors, the user's new
+features and Prakash's evidence pipeline, must build and pass on every push
+and PR. Added `.github/workflows/ci.yml`. It runs one backend job on Ubuntu
+with Python 3.11 and 3.13, using the install and test commands from the
+[clean offline suite](TESTING.md#clean-windows-offline-regression-suite). The
+job then starts the API and requires `/health` to return `status: ok`. There
+is no frontend job yet. The existing frontend is a demo, and the product
+frontend is not yet in this repository.
+
+The workflow has not run on GitHub, because nothing was pushed. Its `run`
+steps were extracted from the YAML and executed with the job environment in
+clean `python:3.11` (3.11.18) and `python:3.13` (3.13.18) Linux containers,
+using Docker Desktop on WSL2. Each run used a fresh clone of this branch and
+of `chore/repo-restructure`, so both layouts were covered. Installed versions
+were CPU torch 2.8.0, Transformers 4.55.2, tokenizers 0.21.4 and Chroma 1.1.1.
+`pip check` passed.
+
+The first attempt showed a workflow defect: pytest does not create the parent
+of `--basetemp`, so 64-65 tests errored at setup. This is the same
+missing-parent issue recorded on 2026-11-15. The workflow now creates
+`.pytest-tmp` and `test-results` first. The second attempt was invalid,
+because two containers shared one checkout and their pytest temp directories
+collided. On GitHub each matrix job has its own checkout. In the third
+attempt, each run had its own copy. The current layout passed 190 tests and
+the research/ layout passed 192, on both Python versions. Every run had zero
+failures, errors or skips and the existing Starlette/AnyIO warning, and every
+`/health` check returned `ok`. Logs from all three attempts are in
+`outputs/ci-validation/`. No push, merge or PR. Next action: push the branches
+with approval so the workflow runs on GitHub, then start `feat/job-queue-db`.
+
 ### Checkpoint isolation and clean test reproduction - 2026-12-09
 
 New six-paper checkpoints record the run ID, canonical paper ID, approved
