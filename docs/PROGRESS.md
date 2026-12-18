@@ -48,7 +48,13 @@ an unreachable port. The first server took 202 QUEUED, ran the job and
 finished it. The job was `PARTIAL`, because the pipeline returned `ABSTAINED`
 with `NO_ACCESSIBLE_FULL_TEXT` before any model call. After the server was
 stopped, a fresh server returned the same job and result from
-`/api/jobs/{id}` and listed it under its project. No model run, push, merge
+`/api/jobs/{id}` and listed it under its project. Follow-up fix: three existing tests create apps without `job_db`. Through
+the startup hook they wrote `data/jobs.sqlite3` into the working tree. An
+autouse fixture in `tests/conftest.py` now points `RGPT_JOB_DB` at a
+per-test temporary file. It sets the variable directly, not through
+monkeypatch, so the JUnit mock classification is unchanged. Rerunning the
+full suite passed 197 tests, created no `data/` directory, and every test
+kept the same `mocks_or_doubles` label. No model run, push, merge
 or PR. Next action: item 4, hybrid retriever and features integration for the
 product API.
 
