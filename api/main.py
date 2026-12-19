@@ -12,6 +12,7 @@ from functools import lru_cache
 from typing import Literal
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from pipeline.acquisition.source import LiteratureSource, from_bytes
@@ -86,8 +87,29 @@ def default_pipeline(req: ProcessRequest):
                             context_builder={"revised": revised_context, "table_aware_v1": table_aware_context}.get(req.context_mode))
 
 
-def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/inference-inputs",inference_result_root="data/inference-results") -> FastAPI:
+# Vite dev server defaults. Override with RGPT_CORS_ORIGINS (comma-separated
+# exact origins); set it to an empty string to disable CORS entirely.
+DEFAULT_CORS_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173")
+
+
+def cors_origins_from_env() -> list[str]:
+    raw = os.environ.get("RGPT_CORS_ORIGINS")
+    if raw is None:
+        return list(DEFAULT_CORS_ORIGINS)
+    origins = [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
+    if "*" in origins:
+        raise ValueError("RGPT_CORS_ORIGINS must list exact origins, not '*'")
+    return origins
+
+
+def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/inference-inputs",inference_result_root="data/inference-results",
+               cors_origins: list[str] | None = None) -> FastAPI:
     app = FastAPI(title="ResearchGPT V2", version="0.1.0")
+    origins = cors_origins_from_env() if cors_origins is None else list(cors_origins)
+    if origins:
+        # No cookies or auth headers are used, so credentials stay disabled.
+        app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False,
+                           allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
     jobs: dict[str, Job] = {}
     job_lock, execution_lock = threading.Lock(), threading.Lock()
     inference_store=TrustedInputStore(inference_input_root)

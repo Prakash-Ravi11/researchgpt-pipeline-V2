@@ -1,5 +1,30 @@
 # Progress
 
+### Frontend integration: CORS for the React + TypeScript + Vite frontend - 2026-12-19
+
+Branch `feat/frontend-integration`, created from `rest-of-the-implementations`
+at `915bf13`. The user chose React + TypeScript + Vite for the real frontend,
+which they are building. Prakash's `../researchgpt-pipeline/frontend` (plain
+HTML/JS) stays a demo. `create_app` now adds FastAPI's `CORSMiddleware`. By
+default it allows the Vite dev origins `http://localhost:5173` and
+`http://127.0.0.1:5173`. `RGPT_CORS_ORIGINS` takes a comma-separated list of
+exact origins; an empty string disables CORS and `*` is rejected.
+Credentials are off, methods are GET/POST and the only allowed header is
+`Content-Type`. `create_app(cors_origins=...)` overrides the setting in tests.
+README documents the variable and names `/openapi.json` as the type contract.
+
+Tests: `tests/test_cors.py` (4 unit tests, FastAPI TestClient, no network)
+covers preflight from an allowed origin, rejection of an unlisted origin,
+disabled CORS and env parsing. Full suite in the clean 3.11.6 venv with the
+offline variables: 194 passed in 23.57 s.
+
+Merge note: `feat/job-queue-db` also changes the `create_app` signature
+(`job_db`, `max_active_jobs`); keep both sets of keyword arguments.
+
+Next action: once the user's `frontend/` lands, add a CI job (`npm ci`, type
+check, `vite build`). Optionally scaffold a minimal app and generated API
+types if the user asks.
+
 ### Checkpoint isolation and clean test reproduction - 2026-12-09
 
 New six-paper checkpoints record the run ID, canonical paper ID, approved
