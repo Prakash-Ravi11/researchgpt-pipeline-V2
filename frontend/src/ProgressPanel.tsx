@@ -1,9 +1,26 @@
-import { stepLabel, type Review } from './api/client'
+import { useState } from 'react'
+import { api, errorMessage, stepLabel, type Review } from './api/client'
 
 const STATES = ['QUEUED', 'RUNNING', 'COMPLETE', 'PARTIAL', 'FAILED'] as const
 
-export function ProgressPanel({ review }: { review: Review }) {
+export function ProgressPanel({ review, onChanged }: { review: Review; onChanged: () => void }) {
   const counts = Object.fromEntries(STATES.map(s => [s, review.papers.filter(p => p.job_status === s).length]))
+  const [confirming, setConfirming] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState<string | null>(null)
+
+  async function cancelQueued() {
+    setBusy(true); setMessage(null)
+    try {
+      const { data, error } = await api.POST('/api/projects/{project_id}/cancel-queued', {
+        params: { path: { project_id: review.project_id } },
+      })
+      setMessage(data ? `Cancelled ${data.cancelled} queued paper(s).` : errorMessage(error))
+      onChanged()
+    } catch {
+      setMessage('API unreachable')
+    } finally { setBusy(false); setConfirming(false) }
+  }
   const total = review.papers.length
   const done = counts.COMPLETE + counts.PARTIAL + counts.FAILED
   const percent = total ? Math.round((done / total) * 100) : 0
@@ -18,6 +35,18 @@ export function ProgressPanel({ review }: { review: Review }) {
       <ul className="chips">
         {STATES.map(s => <li key={s} className={`chip chip-${s.toLowerCase()}`}>{s.toLowerCase()} {counts[s]}</li>)}
       </ul>
+      {counts.QUEUED > 0 && (
+        <div className="cancel-row">
+          {!confirming
+            ? <button type="button" onClick={() => setConfirming(true)}>Cancel {counts.QUEUED} queued</button>
+            : <>
+                <span>Cancel {counts.QUEUED} queued paper(s)? {counts.RUNNING > 0 && 'The running paper will still finish.'}</span>
+                <button type="button" className="danger" disabled={busy} onClick={cancelQueued}>Yes, cancel them</button>
+                <button type="button" disabled={busy} onClick={() => setConfirming(false)}>Keep them</button>
+              </>}
+        </div>
+      )}
+      {message && <p className="muted" role="status">{message}</p>}
       <table>
         <thead><tr><th>#</th><th>Paper</th><th>Retrieval</th><th>Job</th><th>Outcome</th></tr></thead>
         <tbody>
@@ -30,7 +59,7 @@ export function ProgressPanel({ review }: { review: Review }) {
                 <span className={`chip chip-${p.job_status.toLowerCase()}`}>{p.job_status.toLowerCase()}</span>
                 {stepLabel(p) && <div className="muted step">{stepLabel(p)}</div>}
               </td>
-              <td>{p.job_error ?? (p.extraction_status ? `${p.extraction_status} · ${p.acquisition_status}` : '')}</td>
+              <td>{p.job_error === 'cancelled_by_user' ? 'cancelled' : p.job_error ?? (p.extraction_status ? `${p.extraction_status} · ${p.acquisition_status}` : '')}</td>
             </tr>
           ))}
         </tbody>

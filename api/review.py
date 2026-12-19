@@ -51,6 +51,11 @@ COLUMNS = [
 assert {f for c in COLUMNS for f in c.fields} == set(ALL_FIELDS)
 
 
+class CancelResponse(BaseModel):
+    project_id: str
+    cancelled: int
+
+
 class ProjectSummary(BaseModel):
     project_id: str
     jobs: int

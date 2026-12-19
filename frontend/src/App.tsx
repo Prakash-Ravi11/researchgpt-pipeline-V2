@@ -72,7 +72,7 @@ export default function App() {
       {tab !== 'find' && empty && (
         <section className="card">No papers in “{projectId}” yet. Use Search and compare to add some.</section>
       )}
-      {tab === 'progress' && review && <ProgressPanel review={review} />}
+      {tab === 'progress' && review && <ProgressPanel review={review} onChanged={refresh} />}
       {tab === 'review' && review && <ReviewTable review={review} />}
     </main>
   )

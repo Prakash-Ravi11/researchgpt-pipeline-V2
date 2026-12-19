@@ -219,3 +219,30 @@ def test_llm_timeout_defaults_long_enough_for_cpu_and_is_configurable(monkeypatc
     monkeypatch.setenv("RGPT_LLM_TIMEOUT", "0")
     with pytest.raises(ValueError):
         llm_timeout()
+
+
+def test_cancel_queued_skips_only_that_projects_waiting_jobs(tmp_path):
+    from api.jobs import CANCELLED
+    db = tmp_path / "jobs.sqlite3"
+    store = JobStore(db)
+    for job_id, project in (("run", "p"), ("q1", "p"), ("q2", "p"), ("other", "o")):
+        store.enqueue(Job(job_id=job_id, project_id=project), '{}', b"doc")
+    assert store.claim_next()[0] == "run"                      # already running: left alone
+    assert store.cancel_queued("p") == 2 and store.cancel_queued("p") == 0
+    assert [(store.get(j).status, store.get(j).error) for j in ("run", "q1", "q2", "other")] == [
+        ("RUNNING", None), ("FAILED", CANCELLED), ("FAILED", CANCELLED), ("QUEUED", None)]
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT document FROM jobs WHERE job_id='q1'").fetchone()[0] is None
+    assert store.claim_next()[0] == "other"                    # the worker never picks up cancelled jobs
+
+
+def test_cancel_queued_endpoint(tmp_path):
+    db = tmp_path / "jobs.sqlite3"
+    JobStore(db).enqueue(Job(job_id="waiting", project_id="p"), '{"project_id":"p","paper":{"paper_id":"x"}}', None)
+    # No worker runs: has_queued() would start it, so cancel before the client starts.
+    app = create_app(lambda req: None, job_db=db)
+    client = TestClient(app)
+    response = client.post("/api/projects/p/cancel-queued")
+    assert response.status_code == 200 and response.json() == {"project_id": "p", "cancelled": 1}
+    assert client.get("/api/jobs/waiting").json()["error"] == "cancelled_by_user"
+    assert client.post("/api/projects/none/cancel-queued").json()["cancelled"] == 0

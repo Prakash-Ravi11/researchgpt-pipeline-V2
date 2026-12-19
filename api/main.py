@@ -24,7 +24,7 @@ from pipeline.retrieval.index import BGEEncoder, ChromaIndex
 from pipeline.service import EvidencePipeline
 from shared.schemas import ExtractedPaper, Job, Paper
 from pipeline.inference.packages import TrustedInputStore,PackageError,unpack_result,import_result
-from api.review import Review, ProjectSummary, build_review, download_name, render_docx, render_markdown
+from api.review import CancelResponse, Review, ProjectSummary, build_review, download_name, render_docx, render_markdown
 from api.discovery import SELECTION_METHOD, BasePaperFinder, describe_discovery_error
 from api.jobs import JobStore, JobWorker, QueueFull, current_job_id
 
@@ -295,6 +295,11 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
                   limit: int = Query(default=50, ge=1, le=200)):
         # Newest first; results are omitted here. Fetch a single job for its result.
         return job_store.list(project_id=project_id, status=status, limit=limit)
+
+    @app.post("/api/projects/{project_id}/cancel-queued", response_model=CancelResponse)
+    def cancel_queued(project_id: str):
+        # Queued papers become FAILED (cancelled_by_user); the running one finishes.
+        return CancelResponse(project_id=project_id, cancelled=job_store.cancel_queued(project_id))
 
     @app.get("/api/projects", response_model=list[ProjectSummary])
     def list_projects(limit: int = Query(default=100, ge=1, le=200)):

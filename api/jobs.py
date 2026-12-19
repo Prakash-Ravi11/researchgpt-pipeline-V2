@@ -33,6 +33,7 @@ def current_job_id() -> str | None:
 
 ACTIVE = ("QUEUED", "RUNNING")
 INTERRUPTED = "interrupted_by_restart"
+CANCELLED = "cancelled_by_user"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -157,6 +158,17 @@ class JobStore:
                 "UPDATE jobs SET status=?, result_json=?, error=?, finished_at=?, document=NULL "
                 "WHERE job_id=?",
                 (status, result.model_dump_json() if result is not None else None, error, _now(), job_id))
+
+    def cancel_queued(self, project_id: str) -> int:
+        """Fail a project's not-yet-started jobs, so the worker skips them.
+
+        A RUNNING job is left alone: its model call cannot be stopped cleanly.
+        A job claimed at the same moment is RUNNING by then and unaffected."""
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "UPDATE jobs SET status='FAILED', error=?, finished_at=?, document=NULL "
+                "WHERE project_id=? AND status='QUEUED'", (CANCELLED, _now(), project_id))
+            return cursor.rowcount
 
     def set_stage(self, job_id: str, stage: str) -> None:
         """Record the pipeline step a running job has reached."""

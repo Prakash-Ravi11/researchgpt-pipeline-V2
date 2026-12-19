@@ -1,5 +1,24 @@
 # Progress
 
+### Cancel queued papers - 2026-12-19
+
+`POST /api/projects/{project_id}/cancel-queued` marks that project's QUEUED
+jobs FAILED with `cancelled_by_user` and drops their stored documents
+(`JobStore.cancel_queued`, one UPDATE, so a job the worker claims at the same
+moment is already RUNNING and unaffected). The RUNNING job is left to finish:
+its model call cannot be stopped cleanly. The Progress tab shows "Cancel N
+queued" while papers wait, asks for a second click, then refreshes; cancelled
+rows read "cancelled". Rerunning a topic re-queues the papers, and the newest
+job per paper is shown.
+
+Commands (clean venv, offline env vars): `tests/test_jobs.py` 13 passed, with
+2 new tests (store: only that project's queued jobs, running and other
+projects untouched, worker skips cancelled; endpoint). Full suite 222 passed
+twice (147 s and 394 s while the user's backend was busy on the same CPU; a
+third run hit my 280 s command limit and was rerun, not counted).
+`openapi.json` and `schema.d.ts` regenerated; frontend build and lint clean.
+The button has not been checked in a browser.
+
 ### CPU extraction timed out: RGPT_LLM_TIMEOUT - 2026-12-19
 
 Checked the user's live 10-paper run (topic "various methods of LoRA

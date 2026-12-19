@@ -53,3 +53,5 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .picked { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 .evidence-group { display: grid; gap: 8px; }
 h4 { margin: 4px 0 0; font-size: 0.9rem; }
+.cancel-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+button.danger { border-color: #c44; color: #8a1c1c; background: #fbe3e3; }
