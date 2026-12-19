@@ -4,12 +4,15 @@ import { api, errorMessage, RETRIEVAL_OPTIONS, type CompareResponse, type Retrie
 const THIS_YEAR = new Date().getFullYear()
 const MAX_PAPERS = 20 // backend limit
 
-type Selection = { relevance_score?: number; full_text_likely?: boolean }
-type Source = 'arxiv' | 'semantic_scholar'
-const SOURCES: { value: Source; label: string }[] = [
-  { value: 'arxiv', label: 'arXiv (free, full text, preprints)' },
-  { value: 'semantic_scholar', label: 'Semantic Scholar (needs API key)' },
+type Selection = { relevance_score?: number; full_text_likely?: boolean; source?: string }
+type Source = 'auto' | 'arxiv' | 'openalex' | 'semantic_scholar'
+const SOURCES: { value: Source; label: string; name: string }[] = [
+  { value: 'auto', label: 'arXiv, then OpenAlex if too few (recommended)', name: 'arXiv (and OpenAlex if needed)' },
+  { value: 'arxiv', label: 'arXiv only (free, full text, preprints)', name: 'arXiv' },
+  { value: 'openalex', label: 'OpenAlex only (all fields, journals, citations)', name: 'OpenAlex' },
+  { value: 'semantic_scholar', label: 'Semantic Scholar (needs API key)', name: 'Semantic Scholar' },
 ]
+const SOURCE_NAMES: Record<string, string> = { arxiv: 'arXiv', openalex: 'OpenAlex', semantic_scholar: 'Semantic Scholar' }
 
 export function ComparePanel({ projectId, onQueued }: { projectId: string; onQueued: () => void }) {
   const [query, setQuery] = useState('')
@@ -17,7 +20,7 @@ export function ComparePanel({ projectId, onQueued }: { projectId: string; onQue
   const [endYear, setEndYear] = useState(Math.min(THIS_YEAR, 2026))
   const [limit, setLimit] = useState(10)
   const [retrieval, setRetrieval] = useState<Retrieval>('five_query')
-  const [source, setSource] = useState<Source>('arxiv')
+  const [source, setSource] = useState<Source>('auto')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<CompareResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -73,7 +76,7 @@ export function ComparePanel({ projectId, onQueued }: { projectId: string; onQue
           {busy ? 'Finding base papers…' : 'Search and compare'}
         </button>
       </form>
-      {busy && <p className="muted" role="status">Searching {source === 'arxiv' ? 'arXiv' : 'Semantic Scholar'} and ranking abstracts. The first search loads the embedding model and can take one to two minutes on CPU.</p>}
+      {busy && <p className="muted" role="status">Searching {SOURCES.find(o => o.value === source)?.name} and ranking abstracts. The first search loads the embedding model and can take one to two minutes on CPU.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {result && (
         <div role="status">
@@ -90,6 +93,7 @@ export function ComparePanel({ projectId, onQueued }: { projectId: string; onQue
                 return (
                   <li key={p.paper_id}>
                     {p.title || p.paper_id} <span className="muted">({p.year ?? 'n.d.'}
+                    {sel.source && ` · ${SOURCE_NAMES[sel.source] ?? sel.source}`}
                     {sel.relevance_score !== undefined && ` · relevance ${sel.relevance_score.toFixed(2)}`}
                     {sel.full_text_likely ? ' · open full text' : ' · full text uncertain'})</span>
                   </li>

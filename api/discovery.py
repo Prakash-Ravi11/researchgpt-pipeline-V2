@@ -1,8 +1,14 @@
 """Pick base papers for a topic: relevance-ranked, full text preferred.
 
-Sources: arXiv (default; no key, every paper has a PDF, preprints only, no
-citation counts) or Semantic Scholar (broader coverage and citation counts,
-but anonymous requests are heavily rate-limited; set S2_API_KEY).
+Sources:
+- auto (default): arXiv first; when arXiv's strict search finds fewer than
+  half the pool, or arXiv fails, OpenAlex tops the pool up. Each paper keeps
+  the source it came from.
+- arxiv: no key, every paper has a PDF, preprints only, no citation counts.
+- openalex: journals, conferences, preprints and books in every field, with
+  DOIs and citation counts. Keyless use shares a small daily budget per IP;
+  set OPENALEX_API_KEY for a personal one.
+- semantic_scholar: anonymous requests are heavily rate-limited; set S2_API_KEY.
 
 A candidate pool larger than the requested limit is ranked by BGE-M3
 cosine similarity between the topic and each abstract (the approach of the
@@ -38,15 +44,23 @@ def describe_discovery_error(exc: Exception) -> dict[str, str]:
     import requests
     if isinstance(exc, (requests.ConnectionError, requests.Timeout)):
         return {"stage": "discovery", "code": "network_unreachable",
-                "message": "Could not reach Semantic Scholar. Check the internet connection and try again."}
+                "message": "Could not reach the paper search service. Check the internet connection and try again."}
     if isinstance(exc, RuntimeError) and "rate-limited" in str(exc):
         return {"stage": "discovery", "code": "rate_limited",
                 "message": "Semantic Scholar is rate-limiting requests. Wait a minute and try again, or set a "
                            "free S2_API_KEY in the backend's environment and restart it."}
     if isinstance(exc, requests.HTTPError):
         status = getattr(exc.response, "status_code", None)
+        url = str(getattr(exc.response, "url", "") or "")
+        service = ("OpenAlex" if "openalex" in url else "arXiv" if "arxiv" in url
+                   else "Semantic Scholar" if "semanticscholar" in url else "The paper search service")
+        if status == 429:
+            hint = (" Its free keyless budget may be used up for today; set OPENALEX_API_KEY in the backend's "
+                    "environment, or search arXiv only." if service == "OpenAlex" else " Wait a minute and try again.")
+            return {"stage": "discovery", "code": "rate_limited",
+                    "message": f"{service} is rate-limiting requests.{hint}"}
         return {"stage": "discovery", "code": f"http_{status}",
-                "message": f"Semantic Scholar returned an error (HTTP {status}). Try again later."}
+                "message": f"{service} returned an error (HTTP {status}). Try again later."}
     if isinstance(exc, OSError) and ("local_files_only" in str(exc) or "snapshot" in str(exc).lower()):
         return {"stage": "ranking", "code": "embedding_model_unavailable",
                 "message": "The BGE-M3 embedding model is not in the local cache. Start the backend once with "
@@ -55,10 +69,11 @@ def describe_discovery_error(exc: Exception) -> dict[str, str]:
             "message": f"Paper search failed ({type(exc).__name__}). See the backend terminal for details."}
 
 
-Source = Literal["arxiv", "semantic_scholar"]
+Source = Literal["auto", "arxiv", "openalex", "semantic_scholar"]
+USER_AGENT = "researchgpt-v2/0.1 (literature comparison)"
 
 ARXIV_API = "https://export.arxiv.org/api/query"
-ARXIV_USER_AGENT = "researchgpt-v2/0.1 (literature comparison)"
+ARXIV_USER_AGENT = USER_AGENT
 ARXIV_MIN_INTERVAL = 3.0  # arXiv API terms: at most one request every three seconds
 _ATOM = {"a": "http://www.w3.org/2005/Atom", "arxiv": "http://arxiv.org/schemas/atom"}
 _STOPWORDS = {"a", "an", "and", "the", "of", "in", "on", "for", "to", "with", "by", "from", "at", "or", "as",
@@ -114,18 +129,137 @@ def parse_arxiv_feed(xml_text: str) -> list[dict]:
     return records
 
 
-def fetch_arxiv(query: str, years: tuple[int, int], pool: int, get=None) -> list[dict]:
+def fetch_arxiv(query: str, years: tuple[int, int], pool: int, get=None, widen: bool = True) -> list[dict]:
     """All significant topic words first; if that finds too few, any of them."""
     terms = _arxiv_terms(query)
     dates = f"submittedDate:[{years[0]}01010000 TO {years[1]}12312359]"
     strict = " AND ".join(f"all:{t}" for t in terms)
     records = parse_arxiv_feed(_arxiv_get(f"({strict}) AND {dates}", pool, get))
-    if len(records) < pool // 2 and len(terms) > 1:
+    if widen and len(records) < pool // 2 and len(terms) > 1:
         loose = " OR ".join(f"all:{t}" for t in terms)
         seen = {r["paperId"] for r in records}
         records += [r for r in parse_arxiv_feed(_arxiv_get(f"({loose}) AND {dates}", pool, get))
                     if r["paperId"] not in seen]
     return records[:pool]
+
+
+OPENALEX_API = "https://api.openalex.org/works"
+_OPENALEX_SELECT = ("id,doi,display_name,publication_year,abstract_inverted_index,authorships,"
+                    "primary_location,best_oa_location,locations,ids,cited_by_count,type")
+
+
+def openalex_abstract(inverted: dict | None) -> str:
+    """OpenAlex stores abstracts as {word: [positions]}; rebuild the text."""
+    if not inverted:
+        return ""
+    positions = sorted((i, word) for word, idx in inverted.items() for i in idx)
+    return " ".join(word for _, word in positions)
+
+
+def _openalex_arxiv_id(work: dict) -> str | None:
+    urls = [(work.get("ids") or {}).get("arxiv") or ""]
+    urls += [loc.get("landing_page_url") or "" for loc in work.get("locations") or []]
+    for url in urls:
+        match = re.search(r"arxiv\.org/abs/(.+?)(v\d+)?$", url)
+        if match:
+            return match.group(1)
+    return None
+
+
+def parse_openalex_works(works: list[dict]) -> list[dict]:
+    """OpenAlex works as Semantic-Scholar-shaped records the finder can rank.
+
+    The paper id is the arXiv id when one exists (so the same paper found via
+    arXiv and OpenAlex has one identity), else the DOI, else the OpenAlex id.
+    """
+    records = []
+    for work in works:
+        openalex_id = (work.get("id") or "").rsplit("/", 1)[-1]
+        if not openalex_id:
+            continue
+        doi = re.sub(r"^https?://(?:dx\.)?doi\.org/", "", work.get("doi") or "", flags=re.I).strip()
+        arxiv_id = _openalex_arxiv_id(work)
+        ids = {"OpenAlex": openalex_id}
+        if doi:
+            ids["DOI"] = doi
+        if arxiv_id:
+            ids["ArXiv"] = arxiv_id
+        pmcid = re.search(r"(PMC\d+)", (work.get("ids") or {}).get("pmcid") or "")
+        if pmcid:
+            ids["PubMedCentral"] = pmcid.group(1)
+        pdf = (work.get("best_oa_location") or {}).get("pdf_url") or next(
+            (loc.get("pdf_url") for loc in work.get("locations") or [] if loc.get("pdf_url")), None)
+        venue = ((work.get("primary_location") or {}).get("source") or {}).get("display_name")
+        paper_id = ("arxiv:" + arxiv_id if arxiv_id else "doi:" + doi.lower() if doi else "openalex:" + openalex_id)
+        records.append({
+            "paperId": paper_id, "title": re.sub(r"\s+", " ", work.get("display_name") or "").strip(),
+            "abstract": openalex_abstract(work.get("abstract_inverted_index")),
+            "year": work.get("publication_year"), "venue": venue,
+            "authors": [{"name": (a.get("author") or {}).get("display_name") or ""}
+                        for a in work.get("authorships") or []],
+            "externalIds": ids, "openAccessPdf": {"url": pdf} if pdf else None,
+            "citationCount": work.get("cited_by_count"), "publicationType": work.get("type"),
+            "source": "openalex"})
+    return records
+
+
+def fetch_openalex(query: str, years: tuple[int, int], pool: int, get=None) -> list[dict]:
+    import requests
+    params = {"search": query, "per_page": min(pool, 200), "select": _OPENALEX_SELECT,
+              "filter": f"from_publication_date:{years[0]}-01-01,to_publication_date:{years[1]}-12-31,"
+                        "has_abstract:true"}
+    if os.getenv("OPENALEX_API_KEY"):
+        params["api_key"] = os.environ["OPENALEX_API_KEY"]
+    resp = (get or requests.get)(OPENALEX_API, params=params, headers={"User-Agent": USER_AGENT}, timeout=30)
+    resp.raise_for_status()
+    return parse_openalex_works(resp.json().get("results") or [])[:pool]
+
+
+def _norm_title(title: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (title or "").lower()).strip()
+
+
+def merge_records(*groups: list[dict]) -> list[dict]:
+    """Concatenate, keeping the first copy of a paper seen under any of its
+    arXiv id, DOI or normalized title (preprint and published versions)."""
+    seen, merged = set(), []
+    for group in groups:
+        for r in group:
+            ids = r.get("externalIds") or {}
+            keys = {k for k in (("arxiv", ids.get("ArXiv")), ("doi", (ids.get("DOI") or "").lower()),
+                                ("title", _norm_title(r.get("title", "")))) if k[1]}
+            keys.add(("id", r.get("paperId")))
+            if keys & seen:
+                continue
+            seen |= keys
+            merged.append(r)
+    return merged
+
+
+def fetch_auto(query: str, years: tuple[int, int], pool: int, arxiv=None, openalex=None) -> list[dict]:
+    """arXiv first; OpenAlex tops up a thin result or replaces a failed one.
+
+    arXiv's OR-widening is not used here: OpenAlex's relevance search is a
+    better source of extra candidates than loosely matching preprints.
+    """
+    import logging
+    arxiv = arxiv or (lambda q, y, n: fetch_arxiv(q, y, n, widen=False))
+    openalex = openalex or fetch_openalex
+    try:
+        records = arxiv(query, years, pool)
+    except Exception as exc:  # noqa: BLE001 - fall back on any arXiv failure
+        logging.getLogger(__name__).warning("arXiv search failed (%s); using OpenAlex", exc)
+        return openalex(query, years, pool)
+    if len(records) >= pool // 2:
+        return records
+    try:
+        extra = openalex(query, years, pool)
+    except Exception as exc:  # noqa: BLE001 - keep arXiv's results if the top-up fails
+        if not records:
+            raise
+        logging.getLogger(__name__).warning("OpenAlex top-up failed (%s); using arXiv results only", exc)
+        return records
+    return merge_records(records, extra)[:pool]
 
 
 def _fetch_semantic_scholar(query: str, years: tuple[int, int], pool: int) -> list[dict]:
@@ -134,7 +268,8 @@ def _fetch_semantic_scholar(query: str, years: tuple[int, int], pool: int) -> li
 
 
 FETCHERS: dict[str, Callable[[str, tuple[int, int], int], list[dict]]] = {
-    "arxiv": fetch_arxiv, "semantic_scholar": _fetch_semantic_scholar}
+    "auto": fetch_auto, "arxiv": fetch_arxiv, "openalex": fetch_openalex,
+    "semantic_scholar": _fetch_semantic_scholar}
 
 
 def _default_encoder():
@@ -149,9 +284,9 @@ class BasePaperFinder:
         self.fetch = fetch  # None: choose by source
         self.encoder_factory = encoder_factory or _default_encoder
 
-    def find(self, query: str, limit: int, years: tuple[int, int], source: Source = "arxiv") -> list[Paper]:
+    def find(self, query: str, limit: int, years: tuple[int, int], source: Source = "auto") -> list[Paper]:
         pool = min(POOL_MAX, max(POOL_MIN, limit * POOL_FACTOR))
-        records = (self.fetch or FETCHERS[source])(query, years, pool)
+        records = merge_records((self.fetch or FETCHERS[source])(query, years, pool))
         seen, scoreable = set(), []
         for r in records:
             pid = r.get("paperId")
@@ -177,7 +312,7 @@ class BasePaperFinder:
         papers = []
         for rank, (record, score) in enumerate(shortlist[:limit], 1):
             papers.append(Paper.model_validate({**record, "selection": {
-                "method": SELECTION_METHOD, "source": source, "rank": rank, "relevance_score": round(score, 4),
+                "method": SELECTION_METHOD, "source": record.get("source") or source, "search": source, "rank": rank, "relevance_score": round(score, 4),
                 "full_text_likely": full_text_likely(record), "pool_fetched": len(records),
                 "pool_with_abstract": len(scoreable), "shortlist": len(shortlist), "query": query,
                 "years": list(years)}}))

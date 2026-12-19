@@ -1,6 +1,7 @@
 import pytest
 
-from api.discovery import BasePaperFinder, fetch_arxiv, full_text_likely, parse_arxiv_feed
+from api.discovery import (BasePaperFinder, fetch_arxiv, fetch_auto, fetch_openalex, full_text_likely, merge_records,
+                           openalex_abstract, parse_arxiv_feed, parse_openalex_works)
 from pipeline.extraction.clients import OllamaClient, extraction_schema
 from pipeline.extraction.prompt import FIELD_SETS, FIELDS, SYSTEM, system_prompt
 from pipeline.service import EvidencePipeline
@@ -126,3 +127,81 @@ def test_fetch_arxiv_uses_all_terms_then_widens(monkeypatch):
                           "submittedDate:[201501010000 TO 202612312359]")
     assert queries[1].startswith("(all:variations OR all:finetuning OR all:metrics)")   # too few strict hits
     assert [r["paperId"] for r in records] == ["arxiv:2106.09685", "arxiv:hep-th/9901001"]  # deduplicated
+
+
+OPENALEX_WORKS = [
+    {"id": "https://openalex.org/W1", "doi": "https://doi.org/10.1609/aaai.v38i7.28567", "display_name": "MotionGPT",
+     "publication_year": 2024, "cited_by_count": 233, "type": "article",
+     "abstract_inverted_index": {"We": [0], "finetune": [1], "LLMs": [2, 4], "and": [3]},
+     "authorships": [{"author": {"display_name": "Y. Zhang"}}],
+     "primary_location": {"source": {"display_name": "Proceedings of the AAAI Conference"}},
+     "best_oa_location": {"pdf_url": "https://ojs.aaai.org/x.pdf"},
+     "ids": {"openalex": "https://openalex.org/W1", "arxiv": "https://arxiv.org/abs/2306.10900"},
+     "locations": [{"landing_page_url": "http://arxiv.org/abs/2306.10900v2", "pdf_url": None}]},
+    {"id": "https://openalex.org/W2", "doi": None, "display_name": "Treaty  of Westphalia revisited",
+     "publication_year": 2019, "cited_by_count": 4, "type": "article", "abstract_inverted_index": {"History": [0]},
+     "authorships": [], "primary_location": None, "best_oa_location": None, "ids": {"pmcid": None},
+     "locations": []},
+]
+
+
+def test_parse_openalex_works_maps_ids_abstract_and_citations():
+    assert openalex_abstract({"b": [1], "a": [0, 2]}) == "a b a" and openalex_abstract(None) == ""
+    first, second = parse_openalex_works(OPENALEX_WORKS)
+    assert first["paperId"] == "arxiv:2306.10900"            # one identity with the arXiv copy
+    assert first["externalIds"] == {"OpenAlex": "W1", "DOI": "10.1609/aaai.v38i7.28567", "ArXiv": "2306.10900"}
+    assert first["abstract"] == "We finetune LLMs and LLMs" and first["citationCount"] == 233
+    assert first["venue"] == "Proceedings of the AAAI Conference" and first["source"] == "openalex"
+    assert first["openAccessPdf"] == {"url": "https://ojs.aaai.org/x.pdf"} and full_text_likely(first)
+    assert second["paperId"] == "openalex:W2" and second["title"] == "Treaty of Westphalia revisited"
+    assert second["openAccessPdf"] is None and not full_text_likely(second)
+    from shared.schemas import Paper
+    assert Paper.model_validate(second).paper_id == "openalex:W2"
+
+
+def test_fetch_openalex_filters_years_and_uses_optional_key(monkeypatch):
+    calls = []
+    class Resp:
+        def raise_for_status(self): pass
+        def json(self): return {"results": OPENALEX_WORKS}
+    def get(url, params, headers, timeout):
+        calls.append(params)
+        return Resp()
+    monkeypatch.delenv("OPENALEX_API_KEY", raising=False)
+    assert len(fetch_openalex("history of treaties", (2015, 2026), 25, get=get)) == 2
+    assert calls[0]["search"] == "history of treaties" and "api_key" not in calls[0]
+    assert "from_publication_date:2015-01-01,to_publication_date:2026-12-31" in calls[0]["filter"]
+    monkeypatch.setenv("OPENALEX_API_KEY", "test-key")
+    fetch_openalex("x", (2015, 2026), 25, get=get)
+    assert calls[1]["api_key"] == "test-key"
+
+
+def test_merge_records_drops_the_same_paper_from_another_source():
+    arxiv = parse_arxiv_feed(ARXIV_FEED)
+    published = {"paperId": "doi:10.1/lora", "title": "LoRA:  low-rank adaptation of large language models",
+                 "externalIds": {"DOI": "10.1/lora"}}
+    other = {"paperId": "openalex:W9", "title": "Something else", "externalIds": {}}
+    assert [r["paperId"] for r in merge_records(arxiv, [published, other])] == [
+        "arxiv:2106.09685", "arxiv:hep-th/9901001", "openalex:W9"]   # same title as the preprint
+
+
+def test_fetch_auto_uses_arxiv_then_tops_up_or_falls_back():
+    def rec(pid, source):
+        return {"paperId": pid, "title": pid, "externalIds": {}, "source": source}
+    many = [rec(f"a{i}", "arxiv") for i in range(20)]
+    called = []
+    def openalex(q, y, n):
+        called.append(n)
+        return [rec("a1", "openalex"), rec("o1", "openalex")]
+    assert fetch_auto("q", (2015, 2026), 25, arxiv=lambda q, y, n: many, openalex=openalex) == many
+    assert called == []                                                   # enough arXiv results
+    topped = fetch_auto("q", (2015, 2026), 25, arxiv=lambda q, y, n: many[:3], openalex=openalex)
+    assert [r["paperId"] for r in topped] == ["a0", "a1", "a2", "o1"]    # duplicate a1 dropped
+    def broken(q, y, n):
+        raise ConnectionError("arXiv down")
+    assert [r["source"] for r in fetch_auto("q", (2015, 2026), 25, arxiv=broken, openalex=openalex)] == ["openalex"] * 2
+    def broken_openalex(q, y, n):
+        raise ConnectionError("OpenAlex down")
+    assert fetch_auto("q", (2015, 2026), 25, arxiv=lambda q, y, n: many[:3], openalex=broken_openalex) == many[:3]
+    with pytest.raises(ConnectionError):
+        fetch_auto("q", (2015, 2026), 25, arxiv=lambda q, y, n: [], openalex=broken_openalex)

@@ -227,10 +227,10 @@ export interface components {
             retrieval?: "five_query" | "hybrid" | "table_aware_v1";
             /**
              * Source
-             * @default arxiv
+             * @default auto
              * @enum {string}
              */
-            source?: "arxiv" | "semantic_scholar";
+            source?: "auto" | "arxiv" | "openalex" | "semantic_scholar";
             /**
              * Start Year
              * @default 1900

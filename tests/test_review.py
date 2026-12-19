@@ -109,7 +109,7 @@ def test_compare_endpoint_queues_comparison_jobs_and_fills_review(tmp_path):
 
     class Finder:
         calls = []
-        def find(self, query, limit, years, source="arxiv"):
+        def find(self, query, limit, years, source="auto"):
             self.calls.append((query, limit, years, source))
             return [Paper.model_validate({"paper_id": "SYN", "title": "Fixture", "citationCount": 7,
                                           "selection": {"relevance_score": 0.9}})]
@@ -132,7 +132,7 @@ def test_compare_endpoint_queues_comparison_jobs_and_fills_review(tmp_path):
                                                              "retrieval": "table_aware_v1"})
         assert out.status_code == 202
         body = out.json()
-        assert finder.calls == [("segmentation", 3, (2015, 2026), "arxiv")]   # arXiv is the default source
+        assert finder.calls == [("segmentation", 3, (2015, 2026), "auto")]   # arXiv, then OpenAlex, by default
         assert len(body["job_ids"]) == 1 and body["papers"][0]["paper_id"] == "SYN"
         assert wait_for_job(client, body["job_ids"][0])["status"] == "PARTIAL"
         assert seen == ["comparison_v1"]
@@ -174,3 +174,7 @@ def test_discovery_errors_have_actionable_messages():
     assert describe_discovery_error(requests.ConnectionError("dns"))["code"] == "network_unreachable"
     limited = describe_discovery_error(RuntimeError("Still rate-limited after all retries."))
     assert limited["code"] == "rate_limited" and "S2_API_KEY" in limited["message"]
+    response = requests.Response()
+    response.status_code, response.url = 429, "https://api.openalex.org/works?search=x"
+    openalex = describe_discovery_error(requests.HTTPError(response=response))
+    assert openalex["code"] == "rate_limited" and "OPENALEX_API_KEY" in openalex["message"]

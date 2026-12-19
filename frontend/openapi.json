@@ -43,9 +43,11 @@
             "type": "string"
           },
           "source": {
-            "default": "arxiv",
+            "default": "auto",
             "enum": [
+              "auto",
               "arxiv",
+              "openalex",
               "semantic_scholar"
             ],
             "title": "Source",

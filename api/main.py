@@ -59,7 +59,7 @@ class CompareRequest(BaseModel):
     end_year: int = Field(default=2026, le=2100)
     retrieval: Literal["five_query", "hybrid", "table_aware_v1"] = "five_query"
     # arXiv needs no key and always has a PDF; Semantic Scholar needs S2_API_KEY to be reliable.
-    source: Literal["arxiv", "semantic_scholar"] = "arxiv"
+    source: Literal["auto", "arxiv", "openalex", "semantic_scholar"] = "auto"
     # bounded: one concise quotation per field within a 2048-token output cap,
     # which suits a comparison table with eleven fields.
     generation_profile: Literal["default", "bounded"] = "bounded"

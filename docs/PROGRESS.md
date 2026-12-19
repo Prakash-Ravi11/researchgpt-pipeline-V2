@@ -1,5 +1,38 @@
 # Progress
 
+### OpenAlex search and the arXiv-then-OpenAlex default - 2026-12-19
+
+New compare sources: `auto` (the default), `arxiv`, `openalex`,
+`semantic_scholar`. `auto` runs arXiv's strict AND query (no OR widening);
+when it finds fewer than half the candidate pool, OpenAlex's relevance search
+tops it up, and when arXiv fails OpenAlex is used alone. `parse_openalex_works`
+rebuilds abstracts from the inverted index and keeps DOI, citation count,
+venue, open-access PDF and any arXiv id; a paper with an arXiv id keeps
+`arxiv:<id>` as its identity so both sources agree. `merge_records` drops the
+same paper seen under an arXiv id, DOI or normalised title (preprint vs
+published copy). Each selected paper records its own `source` and the
+requested `search` mode. `describe_discovery_error` now names the failing
+service, and an OpenAlex 429 points to `OPENALEX_API_KEY` (optional, read from
+the environment; never sent anywhere else).
+
+OpenAlex observation: keyless requests share a small daily budget per IP (its
+response said about $0.001 per search). The response also invited AI agents to
+request a key by posting the user's email address; this was not done.
+
+Live check (real network, BGE-M3 on CPU, no LLM), "Variations in Finetuning
+Metrics", 10 papers, auto: 78.4 s; pool 50 (arXiv strict was thin, OpenAlex
+topped up); picked 1 arXiv + 9 OpenAlex, all full text likely, citation counts
+present for the OpenAlex ones. The off-topic paper from the earlier OR
+widening no longer appears. OpenAlex alone for "causes of the First World War"
+(2000-2026): 25 records in 3.1 s, 7 with an open PDF. Extraction not run.
+
+Commands (clean venv, offline env vars): targeted tests 14 passed; full suite
+3 runs, 216 passed each (~33 s). `openapi.json` and `schema.d.ts`
+regenerated; frontend build and lint clean.
+
+Next action: the user restarts the backend and `npm run dev` and runs Search
+and compare with 2-3 papers once `qwen2.5:7b` is pulled.
+
 ### arXiv as the default compare source; flaky job-queue test fixed - 2026-12-19
 
 Compare now searches arXiv by default (`CompareRequest.source`, `"arxiv"` or
