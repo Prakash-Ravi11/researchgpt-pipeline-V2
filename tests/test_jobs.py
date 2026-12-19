@@ -205,3 +205,17 @@ def test_store_adds_step_columns_to_an_existing_database(tmp_path):
     store.finish("old", "COMPLETE")
     store.set_stage("old", "extraction")                # finished jobs keep their last step
     assert store.get("old").stage == "parsing"
+
+
+@pytest.mark.unit
+def test_llm_timeout_defaults_long_enough_for_cpu_and_is_configurable(monkeypatch):
+    from api.main import llm_timeout
+    from pipeline.extraction.profiles import local_client
+    monkeypatch.delenv("RGPT_LLM_TIMEOUT", raising=False)
+    assert llm_timeout() == 1800
+    monkeypatch.setenv("RGPT_LLM_TIMEOUT", "600")
+    assert llm_timeout() == 600
+    assert local_client("bounded", timeout=llm_timeout()).timeout == 600    # overrides the 180 s default
+    monkeypatch.setenv("RGPT_LLM_TIMEOUT", "0")
+    with pytest.raises(ValueError):
+        llm_timeout()

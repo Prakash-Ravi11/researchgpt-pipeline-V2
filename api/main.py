@@ -94,11 +94,24 @@ def shared_encoder():
                       local_only=os.getenv("RGPT_ALLOW_MODEL_DOWNLOAD", "0") != "1")
 
 
+def llm_timeout() -> float:
+    """Seconds to wait for one local extraction call (RGPT_LLM_TIMEOUT).
+
+    The client defaults (120 s, 180 s for the bounded profile) were measured on
+    a GPU. On CPU, Qwen 7B reading ~5.5k prompt tokens and writing up to 2,048
+    takes far longer, and a timeout fails the paper even though Ollama keeps
+    generating. The timeout does not change what is extracted."""
+    value = float(os.getenv("RGPT_LLM_TIMEOUT", "1800"))
+    if value <= 0:
+        raise ValueError("RGPT_LLM_TIMEOUT must be positive")
+    return value
+
+
 def default_pipeline(req: ProcessRequest):
     provider = os.getenv("RGPT_LLM_PROVIDER", "ollama")
     if provider == "ollama":
         llm = local_client(req.generation_profile, model=os.getenv("RGPT_LLM_MODEL", "qwen2.5:7b"),
-                          base_url=os.getenv("RGPT_OLLAMA_URL", "http://localhost:11434"))
+                          base_url=os.getenv("RGPT_OLLAMA_URL", "http://localhost:11434"), timeout=llm_timeout())
         if req.extraction_mode=="selection_v1":
             from pipeline.extraction.selection import schema
             llm.schema_factory=schema

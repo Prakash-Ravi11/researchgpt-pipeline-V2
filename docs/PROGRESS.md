@@ -1,5 +1,26 @@
 # Progress
 
+### CPU extraction timed out: RGPT_LLM_TIMEOUT - 2026-12-19
+
+Checked the user's live 10-paper run (topic "various methods of LoRA
+finetuning", CPU only) at 16:24 UTC: 4 failed, 1 running, 5 queued. The one
+failed result read back in full had fetched and validated the full text
+(33-page PDF, acquisition 6.3 s, parsing 1.1 s, BGE indexing 107 s, retrieval
+1.0 s), then failed at extraction with `ReadTimeout`. The bounded profile's
+client timeout is 180 s (120 s otherwise), set from GPU timings; Qwen 7B on
+CPU takes longer. After a client timeout Ollama keeps generating, which also
+delays the next paper. Three other failures could not be read back (the busy
+backend did not answer within 10 s); they are probably the same cause, not
+confirmed.
+
+Fix: `api.main.llm_timeout()` reads `RGPT_LLM_TIMEOUT` (seconds, default
+1800, must be positive) and passes it to the local client. Extraction output
+is unchanged. README lists the setting. New unit test; `tests/test_jobs.py`
+11 passed; full suite 220 passed (74 s, backend busy on the same CPU).
+
+Next action: the user stops the current run (remaining papers will time out
+the same way), restarts the backend, and reruns with 2-3 papers.
+
 ### Step label for running papers - 2026-12-19
 
 A running paper now shows which pipeline step it is on, e.g. "Step 6 of 7 ·
