@@ -5,6 +5,11 @@ const THIS_YEAR = new Date().getFullYear()
 const MAX_PAPERS = 20 // backend limit
 
 type Selection = { relevance_score?: number; full_text_likely?: boolean }
+type Source = 'arxiv' | 'semantic_scholar'
+const SOURCES: { value: Source; label: string }[] = [
+  { value: 'arxiv', label: 'arXiv (free, full text, preprints)' },
+  { value: 'semantic_scholar', label: 'Semantic Scholar (needs API key)' },
+]
 
 export function ComparePanel({ projectId, onQueued }: { projectId: string; onQueued: () => void }) {
   const [query, setQuery] = useState('')
@@ -12,6 +17,7 @@ export function ComparePanel({ projectId, onQueued }: { projectId: string; onQue
   const [endYear, setEndYear] = useState(Math.min(THIS_YEAR, 2026))
   const [limit, setLimit] = useState(10)
   const [retrieval, setRetrieval] = useState<Retrieval>('five_query')
+  const [source, setSource] = useState<Source>('arxiv')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<CompareResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -22,7 +28,7 @@ export function ComparePanel({ projectId, onQueued }: { projectId: string; onQue
     try {
       const { data, error: apiError } = await api.POST('/api/projects/{project_id}/compare', {
         params: { path: { project_id: projectId } },
-        body: { query: query.trim(), limit, start_year: startYear, end_year: endYear, retrieval },
+        body: { query: query.trim(), limit, start_year: startYear, end_year: endYear, retrieval, source },
       })
       if (!data) { setError(errorMessage(apiError)); return }
       setResult(data)
@@ -36,8 +42,8 @@ export function ComparePanel({ projectId, onQueued }: { projectId: string; onQue
     <section className="card">
       <h2>Search and compare</h2>
       <p className="muted">
-        Finds the most relevant base papers for the topic (abstract similarity, open full text preferred),
-        extracts each one and builds the comparison table.
+        Finds the most relevant base papers for the topic (keyword search, then ranking by abstract similarity,
+        open full text preferred), extracts each one and builds the comparison table.
       </p>
       <form onSubmit={compare} className="grid-form">
         <label className="wide">Topic
@@ -53,6 +59,11 @@ export function ComparePanel({ projectId, onQueued }: { projectId: string; onQue
         <label>Number of papers: {limit}
           <input type="range" min={1} max={MAX_PAPERS} value={limit} onChange={e => setLimit(Number(e.target.value))} />
         </label>
+        <label>Search in
+          <select value={source} onChange={e => setSource(e.target.value as Source)}>
+            {SOURCES.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </label>
         <label>Retrieval strategy
           <select value={retrieval} onChange={e => setRetrieval(e.target.value as Retrieval)}>
             {RETRIEVAL_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -62,7 +73,7 @@ export function ComparePanel({ projectId, onQueued }: { projectId: string; onQue
           {busy ? 'Finding base papers…' : 'Search and compare'}
         </button>
       </form>
-      {busy && <p className="muted" role="status">Searching Semantic Scholar and ranking abstracts. The first search loads the embedding model and can take a minute.</p>}
+      {busy && <p className="muted" role="status">Searching {source === 'arxiv' ? 'arXiv' : 'Semantic Scholar'} and ranking abstracts. The first search loads the embedding model and can take one to two minutes on CPU.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {result && (
         <div role="status">

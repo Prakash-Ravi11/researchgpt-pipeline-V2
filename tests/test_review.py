@@ -109,8 +109,8 @@ def test_compare_endpoint_queues_comparison_jobs_and_fills_review(tmp_path):
 
     class Finder:
         calls = []
-        def find(self, query, limit, years):
-            self.calls.append((query, limit, years))
+        def find(self, query, limit, years, source="arxiv"):
+            self.calls.append((query, limit, years, source))
             return [Paper.model_validate({"paper_id": "SYN", "title": "Fixture", "citationCount": 7,
                                           "selection": {"relevance_score": 0.9}})]
 
@@ -126,12 +126,13 @@ def test_compare_endpoint_queues_comparison_jobs_and_fills_review(tmp_path):
         assert client.post("/api/projects/lit/compare", json={"query": "x", "start_year": 2020,
                                                               "end_year": 2010}).status_code == 422
         assert client.post("/api/projects/lit/compare", json={"query": "x", "limit": 21}).status_code == 422
+        assert client.post("/api/projects/lit/compare", json={"query": "x", "source": "google"}).status_code == 422
         out = client.post("/api/projects/lit/compare", json={"query": "segmentation", "limit": 3,
                                                              "start_year": 2015, "end_year": 2026,
                                                              "retrieval": "table_aware_v1"})
         assert out.status_code == 202
         body = out.json()
-        assert finder.calls == [("segmentation", 3, (2015, 2026))]
+        assert finder.calls == [("segmentation", 3, (2015, 2026), "arxiv")]   # arXiv is the default source
         assert len(body["job_ids"]) == 1 and body["papers"][0]["paper_id"] == "SYN"
         assert wait_for_job(client, body["job_ids"][0])["status"] == "PARTIAL"
         assert seen == ["comparison_v1"]

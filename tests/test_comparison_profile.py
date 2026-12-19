@@ -1,6 +1,6 @@
 import pytest
 
-from api.discovery import BasePaperFinder, full_text_likely
+from api.discovery import BasePaperFinder, fetch_arxiv, full_text_likely, parse_arxiv_feed
 from pipeline.extraction.clients import OllamaClient, extraction_schema
 from pipeline.extraction.prompt import FIELD_SETS, FIELDS, SYSTEM, system_prompt
 from pipeline.service import EvidencePipeline
@@ -71,3 +71,58 @@ def test_finder_ranks_by_similarity_with_full_text_first():
         "topic", 1, (2015, 2026))] == ["closer-open"]
     assert not full_text_likely({"externalIds": {}, "openAccessPdf": None})
     assert BasePaperFinder(fetch=lambda *a: [], encoder_factory=_Encoder).find("topic", 5, (1, 2)) == []
+
+
+ARXIV_FEED = """<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">
+  <entry>
+    <id>http://arxiv.org/abs/2106.09685v2</id>
+    <published>2021-06-17T17:37:18Z</published>
+    <title>LoRA: Low-Rank Adaptation of
+      Large Language Models</title>
+    <summary>  We propose low-rank   adaptation. </summary>
+    <author><name>Edward J. Hu</name></author>
+    <author><name>Yelong Shen</name></author>
+    <arxiv:doi>10.48550/arXiv.2106.09685</arxiv:doi>
+    <arxiv:primary_category term="cs.CL"/>
+  </entry>
+  <entry>
+    <id>http://arxiv.org/abs/hep-th/9901001v1</id>
+    <published>1999-01-01T00:00:00Z</published>
+    <title>Old style ID</title>
+    <summary>Abstract.</summary>
+    <arxiv:journal_ref>Phys. Rev. D 60 (1999)</arxiv:journal_ref>
+  </entry>
+</feed>"""
+
+
+def test_parse_arxiv_feed_maps_entries_to_rankable_records():
+    first, second = parse_arxiv_feed(ARXIV_FEED)
+    assert first["paperId"] == "arxiv:2106.09685"                      # version stripped
+    assert first["title"] == "LoRA: Low-Rank Adaptation of Large Language Models"
+    assert first["abstract"] == "We propose low-rank adaptation."
+    assert first["year"] == 2021 and first["venue"] == "arXiv cs.CL"
+    assert first["externalIds"] == {"ArXiv": "2106.09685", "DOI": "10.48550/arXiv.2106.09685"}
+    assert first["authors"] == [{"name": "Edward J. Hu"}, {"name": "Yelong Shen"}]
+    assert full_text_likely(first)
+    assert second["paperId"] == "arxiv:hep-th/9901001" and second["venue"] == "Phys. Rev. D 60 (1999)"
+    from shared.schemas import Paper
+    assert Paper.model_validate(first).paper_id == "arxiv:2106.09685"
+
+
+def test_fetch_arxiv_uses_all_terms_then_widens(monkeypatch):
+    import api.discovery as discovery
+    monkeypatch.setattr(discovery, "ARXIV_MIN_INTERVAL", 0)
+    queries = []
+    class Resp:
+        def __init__(self, text): self.text = text
+        def raise_for_status(self): pass
+    def get(url, params, headers, timeout):
+        queries.append(params["search_query"])
+        assert params["sortBy"] == "relevance" and "researchgpt" in headers["User-Agent"]
+        return Resp(ARXIV_FEED)
+    records = fetch_arxiv("Variations in Finetuning Metrics", (2015, 2026), 25, get=get)
+    assert queries[0] == ("(all:variations AND all:finetuning AND all:metrics) AND "
+                          "submittedDate:[201501010000 TO 202612312359]")
+    assert queries[1].startswith("(all:variations OR all:finetuning OR all:metrics)")   # too few strict hits
+    assert [r["paperId"] for r in records] == ["arxiv:2106.09685", "arxiv:hep-th/9901001"]  # deduplicated

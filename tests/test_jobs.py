@@ -72,15 +72,23 @@ def test_running_job_is_marked_interrupted_not_rerun_after_restart(tmp_path):
         assert conn.execute("SELECT document FROM jobs WHERE job_id='was-running'").fetchone()[0] is None
 
 
-def test_uploaded_document_is_stored_once_and_dropped_when_finished(tmp_path):
+def test_uploaded_document_is_stored_once_and_dropped_when_finished(tmp_path, monkeypatch):
     db = tmp_path / "jobs.sqlite3"
     seen = {}
     release = threading.Event()
 
-    def factory(req):
-        seen["representation"] = req.representation
+    # Hold the job at its first step, document validation, so the stored row
+    # can be inspected while it runs. ("<article/>" fails validation, so a
+    # blocking pipeline factory would never be reached and the job could
+    # finish before the inspection; that race made this test flaky.)
+    def blocking_from_bytes(paper, data, representation, source="local_upload"):
+        seen["representation"], seen["data"] = representation, data
         release.wait(10)
-        raise ImportError("stop after inspecting the stored request")
+        raise ValueError("stop after inspecting the stored request")
+    monkeypatch.setattr("api.main.from_bytes", blocking_from_bytes)
+
+    def factory(req):
+        raise AssertionError("not reached")
 
     payload = base64.b64encode(b"<article/>").decode()
     with TestClient(create_app(factory, job_db=db)) as client:
@@ -93,6 +101,7 @@ def test_uploaded_document_is_stored_once_and_dropped_when_finished(tmp_path):
         assert document == b"<article/>"
         release.set()
         assert wait_for_job(client, job_id)["status"] == "FAILED"
+        assert seen == {"representation": "jats_xml", "data": b"<article/>"}
     with sqlite3.connect(db) as conn:
         assert conn.execute("SELECT document FROM jobs WHERE job_id=?", (job_id,)).fetchone()[0] is None
 

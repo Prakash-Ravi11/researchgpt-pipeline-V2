@@ -58,6 +58,8 @@ class CompareRequest(BaseModel):
     start_year: int = Field(default=1900, ge=1600)
     end_year: int = Field(default=2026, le=2100)
     retrieval: Literal["five_query", "hybrid", "table_aware_v1"] = "five_query"
+    # arXiv needs no key and always has a PDF; Semantic Scholar needs S2_API_KEY to be reliable.
+    source: Literal["arxiv", "semantic_scholar"] = "arxiv"
     # bounded: one concise quotation per field within a 2048-token output cap,
     # which suits a comparison table with eleven fields.
     generation_profile: Literal["default", "bounded"] = "bounded"
@@ -251,7 +253,7 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
         if req.start_year > req.end_year:
             raise HTTPException(422, "start_year exceeds end_year")
         try:
-            papers = paper_finder.find(req.query, req.limit, (req.start_year, req.end_year))
+            papers = paper_finder.find(req.query, req.limit, (req.start_year, req.end_year), req.source)
         except Exception as exc:
             raise HTTPException(502, describe_discovery_error(exc)) from exc
         job_store.record_search(project_id, req.query, req.model_dump(exclude={"query"}))

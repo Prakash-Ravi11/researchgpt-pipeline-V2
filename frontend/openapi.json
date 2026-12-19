@@ -42,6 +42,15 @@
             "title": "Retrieval",
             "type": "string"
           },
+          "source": {
+            "default": "arxiv",
+            "enum": [
+              "arxiv",
+              "semantic_scholar"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
           "start_year": {
             "default": 1900,
             "minimum": 1600.0,

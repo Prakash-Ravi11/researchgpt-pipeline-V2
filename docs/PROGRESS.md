@@ -1,5 +1,38 @@
 # Progress
 
+### arXiv as the default compare source; flaky job-queue test fixed - 2026-12-19
+
+Compare now searches arXiv by default (`CompareRequest.source`, `"arxiv"` or
+`"semantic_scholar"`; a "Search in" selector in the frontend). `fetch_arxiv`
+queries `export.arxiv.org` with every significant term ANDed plus a
+`submittedDate` range, widens to OR when fewer than half the pool comes back,
+and keeps the 3-second spacing arXiv asks for. `parse_arxiv_feed` maps Atom
+entries to the Semantic Scholar record shape (`arxiv:<id>` without version,
+DOI when given, venue from `journal_ref` or the primary category, PDF URL), so
+ranking, shortlist and selection provenance are unchanged. Trade-off: arXiv
+gives preprints only and no citation counts.
+
+Live check (real network, real BGE-M3 on CPU, no LLM), "Variations in
+Finetuning Metrics", 2015-2026: 50 records fetched in 5.7 s, ranking 95.5 s
+including model load. The top 10 were mostly on topic; one ("Metric Facility
+Assignment...") came from the widened OR query and is off topic. Extraction
+was not run.
+
+Flaky test: `test_uploaded_document_is_stored_once_and_dropped_when_finished`
+failed in about 1 of 3 full-suite runs (`assert None == b'<article/>'`). Its
+`<article/>` payload fails document validation before the blocking factory is
+reached, so the job could finish before the stored row was read. The test
+now blocks at `from_bytes` instead; production code is unchanged.
+
+Commands (clean venv, offline env vars, `-p no:cacheprovider`):
+`pytest tests/test_jobs.py` 10 runs, 7 passed each; full suite 3 runs,
+212 passed each (~23 s). Frontend `npm run build` and `npm run lint` clean;
+`openapi.json` and `schema.d.ts` regenerated.
+
+Next action: the user restarts the backend and `npm run dev`, pulls
+`qwen2.5:7b`, and runs Search and compare on arXiv with 2-3 papers to check
+extraction quality end to end.
+
 ### First live compare attempt: Semantic Scholar unreachable, then rate-limited - 2026-12-19
 
 The user's first real "Search and compare" ("Variations in Finetuning Metrics",
