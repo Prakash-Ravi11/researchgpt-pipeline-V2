@@ -30,7 +30,7 @@ BGE-M3 uses `BAAI/bge-m3` revision `5617a9f61b028005a4858fdac845db406aefb181`, m
 ## API
 
 - `POST /api/papers/discover`: query, limit, start_year, end_year; audited Semantic Scholar discovery. S2 may rate-limit; optional `S2_API_KEY` is read from the environment.
-- `POST /api/papers/process`: project_id, paper, retrieval (`five_query` default or `hybrid`), context_mode (`current` default or `revised`). Omit document fields for fallback acquisition, or provide document_base64 plus representation (`pdf` or `jats_xml`). Uploads must pass identity and content checks.
+- `POST /api/papers/process`: project_id, paper, retrieval (`five_query` default, `table_aware_v1`, `hybrid` or opt-in `hybrid_v2`), context_mode (`current` default or `revised`). Omit document fields for fallback acquisition, or provide document_base64 plus representation (`pdf` or `jats_xml`). Uploads must pass identity and content checks.
 - `POST /api/jobs`: same request, returns job_id with HTTP 202. `GET /api/jobs/{job_id}` polls status/result/error. Jobs are bounded and process-local, lost on restart. One worker process serializes model/index work.
 
 Example acquisition request body:

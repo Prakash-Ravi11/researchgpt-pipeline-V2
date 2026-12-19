@@ -44,6 +44,14 @@ is configurable; hybrid keeps canonical IDs/RRF scores and optional injected
 reranker. Read-only teammate inspection confirms its config-bound cross-encoder,
 prefix merge and synthetic IDs still need this adapter, not a whole-app import.
 
+`hybrid_v2` is opt-in. It runs the same RRF fusion after excluding bibliography
+entries and fragments under four words (table-linked chunks are never
+excluded), then adds linked table parts next to each selected table seed in
+source order. The trace records every exclusion in `retrieval_exclusions`
+(`bibliography_entry` or `short_fragment`) and every added part in
+`retrieval_expansion`. `hybrid` (`hybrid_rrf_v1`) is unchanged. See
+`docs/evidence/retrieval_comparison_v2.json` for the measured comparison.
+
 Process response includes evidence_bundles. Each bundle has source-alignment
 and human-review states, parser/version/document hash and linked spans. Navigate
 each span using reference.paper_id/chunk_id/block_id/page_or_node and original
@@ -98,7 +106,7 @@ hosted requests cannot silently substitute another generation policy.
 | chunk | Complete shared Chunk; canonical paper/chunk/block IDs and original text |
 | rank | Order returned by the adapter, starting at 1 |
 | score, score_kind | Cosine similarity, RRF, or null/unscored_link; never mix scales |
-| strategy | five_query, hybrid, or table_link_expansion_v1 |
+| strategy | five_query, hybrid, hybrid_v2, or table_link_expansion_v1 |
 | query | Query responsible for the best observed dense score, when applicable |
 
 `pipeline.retrieval.retrievers.scored_records` converts returned chunks and

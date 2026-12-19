@@ -1,5 +1,72 @@
 # Progress
 
+### Opt-in hybrid_v2 retrieval - 2026-12-19
+
+Branch `feat/hybrid-retriever`. Added `HybridV2Retriever` (`retrieval:
+"hybrid_v2"`) in `pipeline/retrieval/retrievers.py`. It is selectable in the
+service, the API request schema and `scripts.validate_real_paper`. It runs the
+`hybrid_rrf_v1` RRF fusion over cleaned candidates. Before ranking it excludes
+bibliography entries and non-table fragments under four words. Then it adds
+each selected table seed's linked parts at the seed's position, in source
+order, and delivers in score order. The exclusions are traced as
+`retrieval_exclusions`; expanded parts carry `score: null` and
+`unscored_link`. RRF fusion moved into a shared `_fuse` helper, and `hybrid`
+output is unchanged. Running the committed `1c4a93a` code and the new code on
+the same index gave identical IDs, order, scores and fields on all three
+papers.
+
+Correction to the previous entry: inspection showed that only 4 of the 23
+"references"-labelled chunks hybrid delivered for `1706.03762v7` were
+bibliography entries. The other 19 were one-word attention-visualisation
+fragments from the appendix. For `2411.07396v1`, 8 of 18 were bibliography and
+the rest were real appendix content. The parser labels everything after the
+References heading as references, including appendix tables. So `hybrid_v2`
+does not filter by section alone. Inside a references label it excludes chunks
+with citation cues. Elsewhere it excludes chunks with four or more
+citation-density hits, which catches GINGER's two-column reference list that
+the parser filed under `method`. On these papers bibliography chunks scored
+9-20 hits and body chunks at most 1.
+
+Rerun from the run-01 embedding cache (8.1 s, CPU, no LLM, no new encoding):
+
+| Paper | Mode | Delivered | Table chunks delivered | Bibliography delivered | Short fragments delivered | Conclusion | Thirds |
+| --- | --- | ---: | ---: | ---: | ---: | --- | --- |
+| 1706.03762v7 | five_query | 70 | 6 | 0 | 14 | no label | 60/10/0 |
+| | table_aware_v1 | 81 | 24 | 0 | 12 | no label | 78/3/0 |
+| | hybrid | 50 | 2 | 4 | 26 | no label | 22/12/16 |
+| | hybrid_v2 | 71 | 25 | 0 | 0 | no label | 62/7/2 |
+| 2503.18174v1 | five_query | 62 | 4 | 0 | 25 | no label | 27/27/8 |
+| | table_aware_v1 | 64 | 7 | 0 | 26 | no label | 27/30/7 |
+| | hybrid | 20 | 0 | 6 | 2 | no label | 3/6/11 |
+| | hybrid_v2 | 33 | 7 | 0 | 0 | no label | 6/16/11 |
+| 2411.07396v1 | five_query | 50 | 2 | 0 | 11 | no | 50/0/0 |
+| | table_aware_v1 | 55 | 9 | 0 | 11 | no | 55/0/0 |
+| | hybrid | 50 | 4 | 8 | 6 | yes | 29/12/9 |
+| | hybrid_v2 | 49 | 14 | 0 | 1 | yes | 30/5/14 |
+
+The bibliography and fragment counts use the same rule `hybrid_v2` filters
+on, so its zeros hold by construction. A separate scan of every
+`hybrid_v2`-delivered chunk for any citation cue found 8 hits, all body text:
+table rows, in-text citations and a code URL. The one short fragment for
+`2411.07396v1` is the word-capped final chunk. All modes still deliver the
+Attention Table 2 BLEU probes. Rebuilding the index changed two tie or cutoff
+positions: `five_query` and `table_aware_v1` picked different identical
+one-word "this" chunks on `1706.03762v7` (delivered sets unchanged), and
+`hybrid` swapped chunks 51 and 87 at the top-50 cutoff on `2411.07396v1`.
+Report: `docs/evidence/retrieval_comparison_v2.json`; run-01 evidence is kept.
+
+Tests: `python -m pytest -q` in the clean 3.11.6 venv with the offline
+variables: 195 passed in 19.04 s (190 before, plus 5 new unit tests on
+fixture chunks and index doubles). `git diff --check` is clean.
+
+Limits: there are still no relevance labels, so these are proxies, not
+accuracy. The detector was tuned on these three papers. `hybrid_v2` is not
+the default and has not been run through the LLM extraction path.
+
+Next action: decide whether to measure `hybrid_v2` against `table_aware_v1` in
+the Kaggle accuracy harness. Then continue item 4: frontend integration, after
+the user specifies the "features" scope.
+
 ### Retrieval-only comparison of five_query, table_aware_v1 and hybrid - 2026-12-19
 
 Branch `feat/hybrid-retriever`, created from `rest-of-the-implementations` at

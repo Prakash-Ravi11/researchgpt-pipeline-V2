@@ -1,8 +1,8 @@
-"""Retrieval-only comparison of five_query, table_aware_v1 and hybrid on real arXiv PDFs.
+"""Retrieval-only comparison of five_query, table_aware_v1, hybrid and hybrid_v2 on real arXiv PDFs.
 
 No LLM is called. Each paper is downloaded from arXiv, validated through the
 normal upload path, parsed with one representation profile and embedded once
-with the pinned BGE-M3 revision. All three retrievers then search the same
+with the pinned BGE-M3 revision. All retrievers then search the same
 index, and the same `current` 2500-word context builder decides delivery.
 
 There are no human relevance labels here. The report gives objective proxies:
@@ -29,7 +29,8 @@ from pipeline.acquisition.source import from_bytes
 from pipeline.extraction.context import current_context
 from pipeline.parsing.documents import process
 from pipeline.retrieval.index import MODEL, MODEL_REVISION, BGEEncoder, ChromaIndex
-from pipeline.retrieval.retrievers import FiveQueryRetriever, HybridRetriever, TableAwareRetriever
+from pipeline.retrieval.retrievers import (FiveQueryRetriever, HybridRetriever, HybridV2Retriever, TableAwareRetriever,
+                                           exclusion_reason)
 from shared.schemas import Paper
 
 PAPERS = [
@@ -39,7 +40,8 @@ PAPERS = [
     {"arxiv": "2503.18174v1", "probes": {}},
     {"arxiv": "2411.07396v1", "probes": {}},
 ]
-MODES = {"five_query": FiveQueryRetriever, "table_aware_v1": TableAwareRetriever, "hybrid": HybridRetriever}
+MODES = {"five_query": FiveQueryRetriever, "table_aware_v1": TableAwareRetriever, "hybrid": HybridRetriever,
+         "hybrid_v2": HybridV2Retriever}
 USER_AGENT = "researchgpt-v2-retrieval-comparison/0.1"
 
 
@@ -114,7 +116,8 @@ def compare_paper(spec, out: Path, index_root: Path, encoder, profile: str):
     modes = {}
     for name, cls in MODES.items():
         started = time.perf_counter()
-        retrieved = cls(index).retrieve(paper.paper_id, chunks)
+        retriever = cls(index)
+        retrieved = retriever.retrieve(paper.paper_id, chunks)
         retrieval_seconds = time.perf_counter() - started
         context = current_context(retrieved, 2500)
         delivered = context.chunks
@@ -129,6 +132,12 @@ def compare_paper(spec, out: Path, index_root: Path, encoder, profile: str):
             "delivered_by_document_third": thirds(delivered, total),
             "probes": {p: {"chunks": len(ids), "retrieved": bool(ids & got), "delivered": bool(ids & given)}
                        for p, ids in probes.items()},
+            # Same rule hybrid_v2 filters on, so hybrid_v2 scores 0 here by construction.
+            "bibliography_entries_delivered": sum(exclusion_reason(c) == "bibliography_entry" for c in delivered),
+            "short_fragments_delivered": sum(exclusion_reason(c) == "short_fragment" for c in delivered),
+            "conclusion_delivered": any(c.section == "conclusion" for c in delivered),
+            "excluded_before_ranking": len(getattr(retriever, "exclusion_trace", [])),
+            "table_link_expanded": len(getattr(retriever, "expansion_trace", [])),
             "retrieval_seconds": round(retrieval_seconds, 3),
             "delivered_ids": sorted(given), "retrieved_ids": sorted(got),
         }
@@ -167,6 +176,8 @@ def main():
             print(f"  {name:15} retrieved={m['retrieved']:4} delivered={m['delivered']:3} "
                   f"tables {m['table_chunks_retrieved']:3}/{m['table_chunks_delivered']:3} "
                   f"sections {m['sections_retrieved']:3}/{m['sections_delivered']:3} thirds={m['delivered_by_document_third']} "
+                  f"bib={m['bibliography_entries_delivered']} short={m['short_fragments_delivered']} "
+                  f"concl={m['conclusion_delivered']} "
                   f"probes={ {p: (v['retrieved'], v['delivered']) for p, v in m['probes'].items()} }")
         print("  delivered Jaccard:", r.get("delivered_jaccard"))
     print("\ntotal seconds:", report["total_seconds"])
