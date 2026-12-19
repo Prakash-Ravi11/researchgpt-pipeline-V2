@@ -1,9 +1,10 @@
-"""Project literature review: a paper-by-field table and downloadable documents.
+"""Project literature review: a paper-by-column comparison table and documents.
 
 The review is assembled from stored job results only. It never calls a model
 and never paraphrases: every value shown is the verbatim, verified quotation
-the evidence gate returned, with its source location. Fields without a
-verified value are listed as such rather than filled in.
+the evidence gate returned, with its source location. Cells without a
+verified value say why: the paper was not extracted, its field set did not
+include the field, or nothing passed verification.
 """
 from __future__ import annotations
 
@@ -14,15 +15,40 @@ from datetime import datetime, timezone
 
 from pydantic import BaseModel
 
-from pipeline.extraction.prompt import FIELDS
+from pipeline.extraction.prompt import FIELD_SETS
 from shared.schemas import ExtractedPaper, FieldValue, Paper
 
+ALL_FIELDS = FIELD_SETS["comparison_v1"]
 FIELD_LABELS = {
     "problem_statement": "Problem statement", "objective": "Objective", "research_gap": "Research gap",
     "method": "Method", "datasets": "Datasets", "metrics": "Metrics", "results": "Results",
     "limitations": "Limitations", "future_scope": "Future scope", "key_findings": "Key findings",
+    "features": "Features (focused)",
 }
-assert set(FIELD_LABELS) == set(FIELDS)
+assert set(FIELD_LABELS) == set(ALL_FIELDS)
+
+
+class ReviewColumn(BaseModel):
+    key: str
+    label: str
+    fields: list[str]  # extracted fields shown in this column, in display order; [] = paper metadata
+
+
+# The comparison table agreed with the user. Datasets fold into Methodology;
+# metrics and key findings fold into Results and discussion.
+COLUMNS = [
+    ReviewColumn(key="journal", label="Journal details (DOI / year / citation)", fields=[]),
+    ReviewColumn(key="problem_statement", label="Problem statement", fields=["problem_statement"]),
+    ReviewColumn(key="objective", label="Objective", fields=["objective"]),
+    ReviewColumn(key="research_gap", label="Research gap", fields=["research_gap"]),
+    ReviewColumn(key="methodology", label="Methodology (algorithm, techniques)", fields=["method", "datasets"]),
+    ReviewColumn(key="features", label="Features (focused)", fields=["features"]),
+    ReviewColumn(key="results", label="Results and discussion (performance metrics and values)",
+                 fields=["results", "metrics", "key_findings"]),
+    ReviewColumn(key="limitations", label="Limitations", fields=["limitations"]),
+    ReviewColumn(key="future_scope", label="Future scope", fields=["future_scope"]),
+]
+assert {f for c in COLUMNS for f in c.fields} == set(ALL_FIELDS)
 
 
 class ProjectSummary(BaseModel):
@@ -43,22 +69,30 @@ class ReviewPaper(BaseModel):
     job_error: str | None = None
     created_at: datetime
     paper: Paper
+    doi: str | None = None
+    citation_count: int | None = None
+    citation: str
+    relevance_score: float | None = None
     retrieval: str
+    field_set: str
     extraction_status: str | None = None
     acquisition_status: str | None = None
     fields: dict[str, list[FieldValue]]
+    # Column key -> verified | no_evidence | not_in_field_set | not_extracted | pending
+    cell_states: dict[str, str] = {}
 
 
 class Review(BaseModel):
     project_id: str
+    topic: str | None = None
     generated_at: datetime
-    fields: list[str]
+    columns: list[ReviewColumn]
     field_labels: dict[str, str]
     papers: list[ReviewPaper]
     superseded_jobs: int
 
 
-def build_review(project_id: str, records: list[dict]) -> Review:
+def build_review(project_id: str, records: list[dict], topic: str | None = None) -> Review:
     """One row per paper: the newest job for each paper ID wins."""
     latest: dict[str, tuple[dict, dict]] = {}
     superseded = 0
@@ -73,14 +107,21 @@ def build_review(project_id: str, records: list[dict]) -> Review:
     for ref, (record, request) in enumerate(latest.values(), 1):
         result = ExtractedPaper.model_validate_json(record["result_json"]) if record["result_json"] else None
         paper = Paper.model_validate(request["paper"])
+        extra = paper.model_extra or {}
+        count = extra.get("citationCount")
+        selection = extra.get("selection") if isinstance(extra.get("selection"), dict) else {}
         papers.append(ReviewPaper(
             ref=ref, job_id=record["job_id"], job_status=record["status"], job_error=record["error"],
             created_at=datetime.fromisoformat(record["created_at"]), paper=paper,
-            retrieval=request.get("retrieval", "five_query"),
+            doi=paper.externalIds.get("DOI"), citation_count=count if isinstance(count, int) else None,
+            citation=citation(paper), relevance_score=selection.get("relevance_score"),
+            retrieval=request.get("retrieval", "five_query"), field_set=request.get("field_set", "baseline"),
             extraction_status=result.status if result else None,
             acquisition_status=result.acquisition_status if result else None,
-            fields={name: (result.fields.get(name, []) if result else []) for name in FIELDS}))
-    return Review(project_id=project_id, generated_at=datetime.now(timezone.utc), fields=list(FIELDS),
+            fields=dict(result.fields) if result else {}))
+    for p in papers:
+        p.cell_states = {c.key: cell_state(p, c) for c in COLUMNS if c.fields}
+    return Review(project_id=project_id, topic=topic, generated_at=datetime.now(timezone.utc), columns=COLUMNS,
                   field_labels=FIELD_LABELS, papers=papers, superseded_jobs=superseded)
 
 
@@ -95,6 +136,27 @@ def was_extracted(p: ReviewPaper) -> bool:
 
 def verified(values: list[FieldValue]) -> list[FieldValue]:
     return [v for v in values if v.final == "RETURNED" and v.status == "VERIFIED" and v.value]
+
+
+def column_values(p: ReviewPaper, column: ReviewColumn) -> list[FieldValue]:
+    return [v for f in column.fields for v in verified(p.fields.get(f, []))]
+
+
+def cell_state(p: ReviewPaper, column: ReviewColumn) -> str:
+    """verified | no_evidence | not_in_field_set | not_extracted | pending"""
+    if p.job_status in ("QUEUED", "RUNNING"):
+        return "pending"
+    if not was_extracted(p):
+        return "not_extracted"
+    if column_values(p, column):
+        return "verified"
+    if not any(f in FIELD_SETS.get(p.field_set, ()) for f in column.fields):
+        return "not_in_field_set"
+    return "no_evidence"
+
+
+CELL_TEXT = {"no_evidence": "No verified evidence", "not_in_field_set": "Not extracted for this run",
+             "not_extracted": "Not extracted", "pending": "Pending"}
 
 
 def _authors(paper: Paper) -> str:
@@ -115,13 +177,20 @@ def _identifier(paper: Paper) -> str:
     return paper.paper_id
 
 
-def reference(p: ReviewPaper) -> str:
-    paper = p.paper
+def citation(paper: Paper) -> str:
     parts = [_authors(paper), f"({paper.year})" if paper.year else "(n.d.)", (paper.title or paper.paper_id) + "."]
     if paper.venue:
         parts.append(paper.venue + ".")
     parts.append(_identifier(paper))
     return " ".join(parts)
+
+
+def journal_details(p: ReviewPaper) -> str:
+    bits = [p.paper.venue or "Venue unknown", str(p.paper.year) if p.paper.year else "n.d."]
+    bits.append("DOI " + p.doi if p.doi else _identifier(p.paper))
+    if p.citation_count is not None:
+        bits.append(f"cited by {p.citation_count}")
+    return "; ".join(bits)
 
 
 def location(value: FieldValue) -> str:
@@ -143,82 +212,109 @@ def _status_line(p: ReviewPaper) -> str:
     return f"{p.extraction_status} ({p.acquisition_status})"
 
 
-def _sections(review: Review):
-    """(label, [(paper, value)], [papers without verified evidence]) per field."""
-    for name in review.fields:
-        found, missing = [], []
-        for p in review.papers:
-            if not was_extracted(p):
-                continue
-            values = verified(p.fields.get(name, []))
-            if values:
-                found.extend((p, v) for v in values)
-            else:
-                missing.append(p)
-        yield review.field_labels[name], found, missing
+def _cell_text(p: ReviewPaper, column: ReviewColumn) -> str:
+    if column.key == "journal":
+        return journal_details(p)
+    values = column_values(p, column)
+    if values:
+        return " | ".join(f"“{v.value}”" for v in values)
+    return CELL_TEXT[cell_state(p, column)]
 
 
 NOTICE = ("This document is assembled automatically from verified extractions. Each entry is a "
           "verbatim quotation from the cited paper with its source location; nothing is "
-          "paraphrased or synthesised. Fields with no verified evidence are listed as such. "
-          "Papers whose text could not be acquired or processed appear only in the paper list.")
+          "paraphrased or synthesised. Cells without a quotation state why. Papers whose text "
+          "could not be acquired or processed are marked “Not extracted”.")
+
+
+def _title(review: Review) -> str:
+    return f"Literature review: {review.topic or review.project_id}"
 
 
 def render_markdown(review: Review) -> str:
-    md = lambda s: re.sub(r"([\\`*_\[\]<>|])", r"\\\1", s)
-    out = [f"# Literature review: {md(review.project_id)}", "",
-           f"Generated {review.generated_at:%Y-%m-%d %H:%M} UTC from {len(review.papers)} papers.", "",
-           f"_{NOTICE}_", "", "## Papers", "", "| # | Paper | Year | Status |", "| --- | --- | --- | --- |"]
+    md = lambda s: re.sub(r"([\\`*_\[\]<>|])", r"\\\1", s).replace("\n", " ")
+    out = [f"# {md(_title(review))}", "",
+           f"Project {md(review.project_id)}. Generated {review.generated_at:%Y-%m-%d %H:%M} UTC from "
+           f"{len(review.papers)} papers.", "", f"_{NOTICE}_", "", "## Comparison table", "",
+           "| # | Paper | " + " | ".join(md(c.label) for c in review.columns) + " | Status |",
+           "| --- | --- | " + " | ".join("---" for _ in review.columns) + " | --- |"]
     for p in review.papers:
-        out.append(f"| [{p.ref}] | {md(p.paper.title or p.paper.paper_id)} | {p.paper.year or ''} | "
-                   f"{md(_status_line(p))} |")
-    for label, found, missing in _sections(review):
-        out += ["", f"## {label}", ""]
-        for p, v in found:
-            where = location(v)
-            out.append(f"- “{md(v.value)}” [{p.ref}" + (f", {md(where)}" if where else "") + "]")
-        if missing:
-            out.append(("" if not found else "\n") + "No verified evidence: "
-                       + ", ".join(f"[{p.ref}]" for p in missing) + ".")
+        cells = [md(_cell_text(p, c)) for c in review.columns]
+        out.append(f"| [{p.ref}] | {md(p.paper.title or p.paper.paper_id)} | " + " | ".join(cells)
+                   + f" | {md(_status_line(p))} |")
+    out += ["", "## Evidence by column"]
+    for column in review.columns:
+        if column.key == "journal":
+            continue
+        out += ["", f"### {md(column.label)}", ""]
+        for p in review.papers:
+            values = column_values(p, column)
+            if not values:
+                out.append(f"- [{p.ref}] {CELL_TEXT[cell_state(p, column)]}.")
+            for v in values:
+                where = location(v)
+                out.append(f"- [{p.ref}] {md(review.field_labels[v.field])}: “{md(v.value)}”"
+                           + (f" ({md(where)})" if where else ""))
     out += ["", "## References", ""]
-    out += [f"[{p.ref}] {md(reference(p))}  " for p in review.papers]
+    out += [f"[{p.ref}] {md(p.citation)}  " for p in review.papers]
     return "\n".join(out).rstrip() + "\n"
 
 
 def render_docx(review: Review) -> bytes:
     from docx import Document
-    from docx.shared import Pt
+    from docx.enum.section import WD_ORIENT
+    from docx.shared import Cm, Pt
 
     doc = Document()
-    doc.add_heading(f"Literature review: {review.project_id}", level=0)
-    doc.add_paragraph(f"Generated {review.generated_at:%Y-%m-%d %H:%M} UTC from {len(review.papers)} papers.")
+    section = doc.sections[0]
+    section.orientation = WD_ORIENT.LANDSCAPE
+    section.page_width, section.page_height = section.page_height, section.page_width
+    for side in ("left_margin", "right_margin", "top_margin", "bottom_margin"):
+        setattr(section, side, Cm(1.5))
+
+    doc.add_heading(_title(review), level=0)
+    doc.add_paragraph(f"Project {review.project_id}. Generated {review.generated_at:%Y-%m-%d %H:%M} UTC "
+                      f"from {len(review.papers)} papers.")
     notice = doc.add_paragraph().add_run(NOTICE)
     notice.italic, notice.font.size = True, Pt(9)
 
-    doc.add_heading("Papers", level=1)
-    table = doc.add_table(rows=1, cols=4)
+    doc.add_heading("Comparison table", level=1)
+    headers = ["#", "Paper"] + [c.label for c in review.columns] + ["Status"]
+    table = doc.add_table(rows=1, cols=len(headers))
     table.style = "Table Grid"
-    for cell, text in zip(table.rows[0].cells, ("#", "Paper", "Year", "Status")):
+    for cell, text in zip(table.rows[0].cells, headers):
         cell.text = text
     for p in review.papers:
-        cells = table.add_row().cells
-        for cell, text in zip(cells, (f"[{p.ref}]", p.paper.title or p.paper.paper_id,
-                                      str(p.paper.year or ""), _status_line(p))):
+        texts = [f"[{p.ref}]", p.paper.title or p.paper.paper_id] + [_cell_text(p, c) for c in review.columns] \
+            + [_status_line(p)]
+        for cell, text in zip(table.add_row().cells, texts):
             cell.text = text
+    for row in table.rows:
+        for cell in row.cells:
+            for para in cell.paragraphs:
+                for run in para.runs:
+                    run.font.size = Pt(7)
 
-    for label, found, missing in _sections(review):
-        doc.add_heading(label, level=1)
-        for p, v in found:
-            where = location(v)
-            para = doc.add_paragraph(style="List Bullet")
-            para.add_run(f"“{v.value}” ")
-            para.add_run(f"[{p.ref}" + (f", {where}" if where else "") + "]").bold = True
-        if missing:
-            doc.add_paragraph("No verified evidence: " + ", ".join(f"[{p.ref}]" for p in missing) + ".")
+    doc.add_heading("Evidence by column", level=1)
+    for column in review.columns:
+        if column.key == "journal":
+            continue
+        doc.add_heading(column.label, level=2)
+        for p in review.papers:
+            values = column_values(p, column)
+            if not values:
+                doc.add_paragraph(f"[{p.ref}] {CELL_TEXT[cell_state(p, column)]}.", style="List Bullet")
+            for v in values:
+                para = doc.add_paragraph(style="List Bullet")
+                para.add_run(f"[{p.ref}] {review.field_labels[v.field]}: ").bold = True
+                para.add_run(f"“{v.value}”")
+                where = location(v)
+                if where:
+                    para.add_run(f" ({where})").italic = True
 
     doc.add_heading("References", level=1)
     for p in review.papers:
-        doc.add_paragraph(f"[{p.ref}] {reference(p)}")
+        doc.add_paragraph(f"[{p.ref}] {p.citation}")
     buffer = io.BytesIO()
     doc.save(buffer)
     return buffer.getvalue()

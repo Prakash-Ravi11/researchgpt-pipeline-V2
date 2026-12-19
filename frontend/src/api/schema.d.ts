@@ -124,6 +124,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compare
+         * @description Find relevance-ranked base papers for a topic and queue one comparison job each.
+         */
+        post: operations["compare_api_projects__project_id__compare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/review": {
         parameters: {
             query?: never;
@@ -179,6 +199,55 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** CompareRequest */
+        CompareRequest: {
+            /**
+             * End Year
+             * @default 2026
+             */
+            end_year?: number;
+            /**
+             * Generation Profile
+             * @default bounded
+             * @enum {string}
+             */
+            generation_profile?: "default" | "bounded";
+            /**
+             * Limit
+             * @default 10
+             */
+            limit?: number;
+            /** Query */
+            query: string;
+            /**
+             * Retrieval
+             * @default five_query
+             * @enum {string}
+             */
+            retrieval?: "five_query" | "hybrid" | "table_aware_v1";
+            /**
+             * Start Year
+             * @default 1900
+             */
+            start_year?: number;
+        };
+        /** CompareResponse */
+        CompareResponse: {
+            /** Job Ids */
+            job_ids: string[];
+            /** Not Queued */
+            not_queued?: {
+                [key: string]: string;
+            }[];
+            /** Papers */
+            papers: components["schemas"]["Paper"][];
+            /** Project Id */
+            project_id: string;
+            /** Query */
+            query: string;
+            /** Selection Method */
+            selection_method: string;
+        };
         /** DiscoverRequest */
         DiscoverRequest: {
             /**
@@ -459,6 +528,12 @@ export interface components {
              */
             extraction_mode?: "quotation" | "selection_v1";
             /**
+             * Field Set
+             * @default baseline
+             * @enum {string}
+             */
+            field_set?: "baseline" | "comparison_v1";
+            /**
              * Generation Profile
              * @default default
              * @enum {string}
@@ -506,12 +581,12 @@ export interface components {
         };
         /** Review */
         Review: {
+            /** Columns */
+            columns: components["schemas"]["ReviewColumn"][];
             /** Field Labels */
             field_labels: {
                 [key: string]: string;
             };
-            /** Fields */
-            fields: string[];
             /**
              * Generated At
              * Format: date-time
@@ -523,18 +598,44 @@ export interface components {
             project_id: string;
             /** Superseded Jobs */
             superseded_jobs: number;
+            /** Topic */
+            topic?: string | null;
+        };
+        /** ReviewColumn */
+        ReviewColumn: {
+            /** Fields */
+            fields: string[];
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
         };
         /** ReviewPaper */
         ReviewPaper: {
             /** Acquisition Status */
             acquisition_status?: string | null;
             /**
+             * Cell States
+             * @default {}
+             */
+            cell_states?: {
+                [key: string]: string;
+            };
+            /** Citation */
+            citation: string;
+            /** Citation Count */
+            citation_count?: number | null;
+            /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /** Doi */
+            doi?: string | null;
             /** Extraction Status */
             extraction_status?: string | null;
+            /** Field Set */
+            field_set: string;
             /** Fields */
             fields: {
                 [key: string]: components["schemas"]["FieldValue"][];
@@ -548,6 +649,8 @@ export interface components {
             paper: components["schemas"]["Paper"];
             /** Ref */
             ref: number;
+            /** Relevance Score */
+            relevance_score?: number | null;
             /** Retrieval */
             retrieval: string;
         };
@@ -863,6 +966,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compare_api_projects__project_id__compare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompareRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompareResponse"];
                 };
             };
             /** @description Validation Error */

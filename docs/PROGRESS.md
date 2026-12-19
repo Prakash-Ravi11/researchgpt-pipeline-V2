@@ -1,5 +1,75 @@
 # Progress
 
+### Topic comparison: base-paper search, comparison_v1 fields and the 9-column table - 2026-12-19
+
+Branch `feat/frontend-integration`. The user specified the product flow:
+search a topic, retrieve relevant base papers, and compare them in a table.
+The table has these columns (from their handwritten list): journal details
+(DOI, year, citation), problem statement, objective, research gap, methodology
+(algorithm, techniques), features (focused), results and discussion
+(performance metrics and values), limitations and future scope. Decisions:
+"features" means the paper's focus and contributions, as a new opt-in field;
+base papers are relevance-ranked with open full text preferred; search starts
+processing in one click; datasets fold into methodology, and metrics plus key
+findings fold into results.
+
+- Field sets: `pipeline/extraction/prompt.py` gains `FIELD_SETS` and
+  `system_prompt()`. `baseline` returns the unchanged `SYSTEM` object and the
+  original 10 fields. `comparison_v1` adds `features`, with one added key and
+  one instruction line. `extraction_schema` takes `fields`, and
+  `OllamaClient.fields` is set by `EvidencePipeline(field_set=...)`.
+  `comparison_v1` requires quotation extraction. The pipeline trace now
+  records `field_set` (a new key in baseline traces as well). Kaggle packages
+  and replay remain baseline-only. `comparison_v1` has not been evaluated
+  against the baseline, and no live Qwen run has used it.
+- Base papers: `api/discovery.py` `BasePaperFinder`
+  (`bge_m3_abstract_shortlist_full_text_first_v1`). It fetches a Semantic
+  Scholar pool of max(25, 5 x limit), at most 100, and drops entries without
+  an abstract or with duplicate IDs. It ranks by pinned BGE-M3 topic-abstract
+  cosine with a dedicated encoder released afterwards, shortlists the 2 x
+  limit most relevant, and puts likely full text first (OA PDF, arXiv or
+  PMC). Each paper records a `selection` provenance. The shortlist step was
+  added after the first test showed that a strict full-text-first rule let a
+  zero-relevance open paper outrank a relevant closed one.
+- API: `POST /api/projects/{id}/compare` (default `bounded` generation profile)
+  queues `comparison_v1` jobs and records the search in the new
+  `project_searches` table. The review now returns `topic`, `columns`, and
+  per paper `doi`, `citation_count`, `citation`, `relevance_score`,
+  `field_set` and per-column `cell_states`. Word output is landscape, with the
+  comparison table first; Markdown has the same structure.
+- Frontend: a one-click "Search and compare" panel lists the picked papers
+  with relevance and full-text likelihood, the 9-column table has a journal
+  details cell, and the evidence panel groups by underlying field. The page
+  width is now 1760 px.
+
+Verification:
+- pytest: `tests/test_comparison_profile.py` has 3 unit tests (baseline prompt
+  identity, comparison schema and prompt, client field propagation, rejected
+  combinations, finder ranking, shortlist, dedupe and encoder release with a
+  fake fetch and a fake encoder). `tests/test_review.py` has 2 unit and 2
+  integration tests (the compare endpoint with a fake finder through to the
+  review and both downloads with real parsing, Chroma and the evidence gate
+  plus fixture encoder and LLM doubles, and a 502 on discovery failure). Full
+  suite: 209 passed in 26.57 s. No `data/` directory was created.
+- Frontend: `npm run build` and `npm run lint` are clean.
+- UI: a scratch demo backend (not committed) used the fixture finder,
+  pipeline, encoder and LLM doubles. A compare call queued two papers: one
+  PARTIAL with a verified Results cell, and one expected acquisition failure.
+  Headless Chrome screenshots of the production build (`vite preview`) show
+  the 9 columns, the journal details and "not extracted" for the failed
+  paper. The user's own `npm run dev` was already on port 5173 and was left
+  running. It served a stale module from mid-edit (a "does not provide an
+  export named 'ReviewTable'" error), so the check used the production build
+  instead. Restarting the dev server clears this.
+- Not exercised: live Semantic Scholar search, BGE-M3 ranking on real
+  abstracts, real Qwen extraction with `comparison_v1`, and clicking the
+  evidence drawer.
+
+Next action: run one real topic end to end with Ollama on the user's machine
+and review the features column quality. Then add `hybrid_v2` to the
+retrieval options after merging `feat/hybrid-retriever`, add the frontend CI
+job after `ci/github-actions`, and then item 2, Docker.
+
 ### Frontend features: projects, discovery, batch progress, review table and review download - 2026-12-19
 
 Branch `feat/frontend-integration`. The user defined "features" as frontend

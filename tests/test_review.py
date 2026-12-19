@@ -5,12 +5,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api.main import create_app
-from api.review import build_review, download_name, render_docx, render_markdown
+from api.review import COLUMNS, build_review, cell_state, download_name, render_docx, render_markdown
 from pipeline.retrieval.index import ChromaIndex
 from pipeline.service import EvidencePipeline
-from shared.schemas import ExtractedPaper, FieldValue, SourceReference
+from shared.schemas import ExtractedPaper, FieldValue, Paper, SourceReference
 from tests.helpers import QuotedFixtureLLM, TinyEncoder, fixture_document
 from tests.test_api import wait_for_job
+
+COL = {c.key: c for c in COLUMNS}
 
 
 def _ref(paper_id, page="3", section="results"):
@@ -19,13 +21,14 @@ def _ref(paper_id, page="3", section="results"):
                            char_start=0, char_end=10)
 
 
-def _record(job_id, paper, created, *, status="COMPLETE", fields=None, error=None):
+def _record(job_id, paper, created, *, status="COMPLETE", fields=None, error=None, field_set="comparison_v1"):
     result = None
     if status in ("COMPLETE", "PARTIAL"):
         result = ExtractedPaper(paper_id=paper["paper_id"], acquisition_status="FULL_TEXT", status=status,
                                 fields=fields or {}).model_dump_json()
     return {"job_id": job_id, "status": status, "created_at": created, "error": error, "result_json": result,
-            "request_json": json.dumps({"project_id": "p", "paper": paper, "retrieval": "hybrid"})}
+            "request_json": json.dumps({"project_id": "p", "paper": paper, "retrieval": "hybrid",
+                                        "field_set": field_set})}
 
 
 def _verified(field, paper_id, text):
@@ -34,80 +37,129 @@ def _verified(field, paper_id, text):
 
 
 @pytest.mark.unit
-def test_review_keeps_newest_job_per_paper_and_only_verified_values():
-    a = {"paper_id": "doi:10.1/a", "title": "Paper A | pipes", "year": 2024,
+def test_columns_match_the_agreed_comparison_table():
+    assert [c.label for c in COLUMNS] == [
+        "Journal details (DOI / year / citation)", "Problem statement", "Objective", "Research gap",
+        "Methodology (algorithm, techniques)", "Features (focused)",
+        "Results and discussion (performance metrics and values)", "Limitations", "Future scope"]
+    assert COL["methodology"].fields == ["method", "datasets"]
+    assert COL["results"].fields == ["results", "metrics", "key_findings"]
+
+
+@pytest.mark.unit
+def test_review_rows_cells_and_documents():
+    a = {"paper_id": "doi:10.1/a", "title": "Paper A | pipes", "year": 2024, "venue": "J. Tests",
+         "citationCount": 42, "selection": {"relevance_score": 0.81},
          "authors": [{"name": "Ada Lovelace"}, {"name": "Alan Turing"}], "externalIds": {"DOI": "10.1/a"}}
     b = {"paper_id": "arxiv:2401.00001", "title": "Paper B", "externalIds": {"ArXiv": "2401.00001"}}
     withheld = FieldValue(field="results", value=None, final="ABSTAINED", status="ABSTAINED",
                           abstain_reason="unsupported")
     records = [
         _record("old", a, "2026-01-01T00:00:00+00:00", status="FAILED", error="Timeout"),
-        _record("b1", b, "2026-01-02T00:00:00+00:00", fields={"results": [withheld]}),
-        _record("new", a, "2026-01-03T00:00:00+00:00",
-                fields={"results": [_verified("results", "doi:10.1/a", "Accuracy rose to 91.4% *overall*.")]}),
+        _record("b1", b, "2026-01-02T00:00:00+00:00", fields={"results": [withheld]}, field_set="baseline"),
+        _record("new", a, "2026-01-03T00:00:00+00:00", fields={
+            "results": [_verified("results", "doi:10.1/a", "Accuracy rose to 91.4% *overall*.")],
+            "metrics": [_verified("metrics", "doi:10.1/a", "We report F1.")],
+            "features": [_verified("features", "doi:10.1/a", "We focus on robustness.")]}),
         _record("c1", {"paper_id": "doi:10.1/c", "title": "Paper C"}, "2026-01-04T00:00:00+00:00",
                 status="FAILED", error="ACQUISITION_FAILED"),
     ]
-    review = build_review("p", records)
+    review = build_review("p", records, topic="robust models")
     assert review.superseded_jobs == 1
     assert [p.job_id for p in review.papers] == ["b1", "new", "c1"]  # newest submission last
-    assert [p.ref for p in review.papers] == [1, 2, 3]
-    assert set(review.fields) == set(review.papers[0].fields)
-    assert review.papers[1].retrieval == "hybrid"
+    b_row, a_row, c_row = review.papers
+    assert (a_row.doi, a_row.citation_count, a_row.relevance_score) == ("10.1/a", 42, 0.81)
+    assert cell_state(a_row, COL["results"]) == "verified"
+    assert cell_state(b_row, COL["results"]) == "no_evidence"          # abstained, never shown
+    assert cell_state(b_row, COL["features"]) == "not_in_field_set"    # baseline run has no features field
+    assert cell_state(c_row, COL["objective"]) == "not_extracted"
+    assert a_row.cell_states["results"] == "verified" and "journal" not in a_row.cell_states
 
     md = render_markdown(review)
-    assert "“Accuracy rose to 91.4% \\*overall\\*.” [2, p. 3, results]" in md
-    assert "No verified evidence: [1]." in md                        # abstained value is not shown
-    assert "[3]" not in md.split("## Problem statement")[1].split("## References")[0]  # failed: never read
-    assert "| [3] | Paper C |  | failed (ACQUISITION\\_FAILED) |" in md
+    assert md.startswith("# Literature review: robust models")
+    assert "J. Tests; 2024; DOI 10.1/a; cited by 42" in md
+    assert "“Accuracy rose to 91.4% \\*overall\\*.” \\| “We report F1.”" in md   # results + metrics, one cell
+    assert "- [2] Results: “Accuracy rose to 91.4% \\*overall\\*.” (p. 3, results)" in md
+    assert "- [1] Not extracted for this run." in md
+    assert "- [3] Not extracted." in md
     assert "unsupported" not in md
-    assert "Paper A \\| pipes" in md                                 # table cell escaped
-    assert "[2] Ada Lovelace and Alan Turing (2024) Paper A | pipes. https://doi.org/10.1/a" in md.replace("\\", "")
-    assert "[1] Unknown authors (n.d.) Paper B. arXiv:2401.00001" in md
+    assert "Paper A \\| pipes" in md
+    assert "[2] Ada Lovelace and Alan Turing (2024) Paper A | pipes. J. Tests. https://doi.org/10.1/a" \
+        in md.replace("\\", "")
 
     from docx import Document
     doc = Document(io.BytesIO(render_docx(review)))
-    text = "\n".join(p.text for p in doc.paragraphs)
-    assert "“Accuracy rose to 91.4% *overall*.” [2, p. 3, results]" in text
-    assert "No verified evidence: [1]." in text
-    assert doc.tables[0].rows[2].cells[1].text == "Paper A | pipes"
+    table = doc.tables[0]
+    assert [c.text for c in table.rows[0].cells][2:5] == [
+        "Journal details (DOI / year / citation)", "Problem statement", "Objective"]
+    assert table.rows[2].cells[1].text == "Paper A | pipes"
+    assert table.rows[2].cells[7].text == "“We focus on robustness.”"
+    assert "We focus on robustness." in "\n".join(p.text for p in doc.paragraphs)
     assert download_name("my review/../x", "md") == "literature-review-my-review-..-x.md"
 
 
 @pytest.mark.integration
-def test_project_review_endpoints_with_fixture_pipeline(tmp_path):
-    # Real parsing, chunking, Chroma and evidence gate; encoder and LLM are fixture doubles.
+def test_compare_endpoint_queues_comparison_jobs_and_fills_review(tmp_path):
+    # Real parsing, chunking, Chroma and evidence gate; finder, encoder and LLM are doubles.
     document = fixture_document()
 
     class FixtureSource:
         def acquire(self, paper):
             return document
 
-    def factory(req):
-        return EvidencePipeline(FixtureSource(), ChromaIndex(req.project_id, tmp_path / "db", TinyEncoder()),
-                                QuotedFixtureLLM())
+    class Finder:
+        calls = []
+        def find(self, query, limit, years):
+            self.calls.append((query, limit, years))
+            return [Paper.model_validate({"paper_id": "SYN", "title": "Fixture", "citationCount": 7,
+                                          "selection": {"relevance_score": 0.9}})]
 
-    with TestClient(create_app(factory, job_db=tmp_path / "jobs.sqlite3", cors_origins=[])) as client:
-        assert client.get("/api/projects").json() == []
-        assert client.get("/api/projects/lit/review").status_code == 404
-        job = client.post("/api/jobs", json={"project_id": "lit", "paper": {"paper_id": "SYN"}}).json()
-        assert wait_for_job(client, job["job_id"])["status"] == "PARTIAL"
-        client.post("/api/jobs", json={"project_id": "other", "paper": {"paper_id": "SYN"}})
+    seen = []
+    def factory(req):
+        seen.append(req.field_set)
+        return EvidencePipeline(FixtureSource(), ChromaIndex(req.project_id, tmp_path / "db", TinyEncoder()),
+                                QuotedFixtureLLM(), retrieval=req.retrieval, field_set=req.field_set)
+
+    finder = Finder()
+    app = create_app(factory, job_db=tmp_path / "jobs.sqlite3", cors_origins=[], paper_finder=finder)
+    with TestClient(app) as client:
+        assert client.post("/api/projects/lit/compare", json={"query": "x", "start_year": 2020,
+                                                              "end_year": 2010}).status_code == 422
+        assert client.post("/api/projects/lit/compare", json={"query": "x", "limit": 21}).status_code == 422
+        out = client.post("/api/projects/lit/compare", json={"query": "segmentation", "limit": 3,
+                                                             "start_year": 2015, "end_year": 2026,
+                                                             "retrieval": "table_aware_v1"})
+        assert out.status_code == 202
+        body = out.json()
+        assert finder.calls == [("segmentation", 3, (2015, 2026))]
+        assert len(body["job_ids"]) == 1 and body["papers"][0]["paper_id"] == "SYN"
+        assert wait_for_job(client, body["job_ids"][0])["status"] == "PARTIAL"
+        assert seen == ["comparison_v1"]
+
+        review = client.get("/api/projects/lit/review").json()
+        assert review["topic"] == "segmentation"
+        row = review["papers"][0]
+        assert (row["field_set"], row["retrieval"], row["citation_count"]) == ("comparison_v1", "table_aware_v1", 7)
+        assert "features" in row["fields"]
+        assert any(v["status"] == "VERIFIED" for v in row["fields"]["results"])
+
+        md = client.get("/api/projects/lit/review/download", params={"format": "md"})
+        assert md.status_code == 200 and md.text.startswith("# Literature review: segmentation")
+        assert 'filename="literature-review-lit.md"' in md.headers["content-disposition"]
+        docx = client.get("/api/projects/lit/review/download")
+        assert docx.headers["content-type"].endswith("wordprocessingml.document") and docx.content[:2] == b"PK"
+        assert client.get("/api/projects/lit/review/download", params={"format": "pdf"}).status_code == 422
 
         projects = {p["project_id"]: p for p in client.get("/api/projects").json()}
         assert projects["lit"]["jobs"] == 1 and projects["lit"]["partial"] == 1
+        assert client.get("/api/projects/none/review").status_code == 404
 
-        review = client.get("/api/projects/lit/review").json()
-        assert [p["paper"]["paper_id"] for p in review["papers"]] == ["SYN"]
-        returned = [v for v in review["papers"][0]["fields"]["results"] if v["status"] == "VERIFIED"]
-        assert returned and returned[0]["source_refs"][0]["paper_id"] == "SYN"
 
-        md = client.get("/api/projects/lit/review/download", params={"format": "md"})
-        assert md.status_code == 200 and md.headers["content-type"].startswith("text/markdown")
-        assert 'filename="literature-review-lit.md"' in md.headers["content-disposition"]
-        assert returned[0]["value"].split()[0] in md.text
-
-        docx = client.get("/api/projects/lit/review/download")
-        assert docx.headers["content-type"].endswith("wordprocessingml.document")
-        assert docx.content[:2] == b"PK"
-        assert client.get("/api/projects/lit/review/download", params={"format": "pdf"}).status_code == 422
+@pytest.mark.integration
+def test_compare_reports_discovery_failure(tmp_path):
+    class Broken:
+        def find(self, *args):
+            raise ConnectionError("offline")
+    client = TestClient(create_app(job_db=tmp_path / "jobs.sqlite3", cors_origins=[], paper_finder=Broken()))
+    response = client.post("/api/projects/p/compare", json={"query": "x"})
+    assert response.status_code == 502 and response.json()["detail"]["code"] == "ConnectionError"

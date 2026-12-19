@@ -11,6 +11,7 @@ would fail the first process's running job.
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 from contextlib import contextmanager
@@ -38,6 +39,13 @@ CREATE TABLE IF NOT EXISTS jobs (
 );
 CREATE INDEX IF NOT EXISTS jobs_status_created ON jobs (status, created_at);
 CREATE INDEX IF NOT EXISTS jobs_project_created ON jobs (project_id, created_at);
+CREATE TABLE IF NOT EXISTS project_searches (
+    project_id  TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    query       TEXT NOT NULL,
+    params_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS searches_project_created ON project_searches (project_id, created_at);
 """
 
 
@@ -176,6 +184,19 @@ class JobStore:
                 "SELECT job_id, status, created_at, request_json, result_json, error FROM jobs "
                 "WHERE project_id=? ORDER BY created_at, rowid LIMIT ?", (project_id, limit)).fetchall()
         return [dict(row) for row in rows]
+
+    def record_search(self, project_id: str, query: str, params: dict) -> None:
+        with self._connect() as conn:
+            conn.execute("INSERT INTO project_searches (project_id, created_at, query, params_json) "
+                         "VALUES (?, ?, ?, ?)", (project_id, _now(), query, json.dumps(params, sort_keys=True)))
+
+    def latest_search(self, project_id: str) -> dict | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT query, params_json, created_at FROM project_searches "
+                               "WHERE project_id=? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                               (project_id,)).fetchone()
+        return None if row is None else {"query": row["query"], "params": json.loads(row["params_json"]),
+                                         "created_at": row["created_at"]}
 
     def has_queued(self) -> bool:
         with self._connect() as conn:

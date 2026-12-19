@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api/client'
-import { DiscoverPanel } from './DiscoverPanel'
+import { ComparePanel } from './ComparePanel'
 import { ProgressPanel } from './ProgressPanel'
 import { ProjectBar } from './ProjectBar'
 import { ReviewTable } from './ReviewTable'
@@ -61,16 +61,16 @@ export default function App() {
       <nav className="tabs" role="tablist">
         {TABS.map(t => (
           <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
-            {{ find: 'Find papers', progress: 'Progress', review: 'Review table' }[t]}
+            {{ find: 'Search and compare', progress: 'Progress', review: 'Comparison table' }[t]}
           </button>
         ))}
       </nav>
 
       {error && <p className="error" role="alert">{error}</p>}
-      {tab === 'find' && <DiscoverPanel projectId={projectId} onQueued={queued} />}
+      {tab === 'find' && <ComparePanel projectId={projectId} onQueued={queued} />}
       {tab !== 'find' && loading && <section className="card">Loading…</section>}
       {tab !== 'find' && empty && (
-        <section className="card">No papers in “{projectId}” yet. Use Find papers to add some.</section>
+        <section className="card">No papers in “{projectId}” yet. Use Search and compare to add some.</section>
       )}
       {tab === 'progress' && review && <ProgressPanel review={review} />}
       {tab === 'review' && review && <ReviewTable review={review} />}

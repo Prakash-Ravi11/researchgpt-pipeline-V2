@@ -12,7 +12,7 @@ from pathlib import Path
 from functools import lru_cache
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi import FastAPI, HTTPException, Path as FastAPIPath, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -25,6 +25,7 @@ from pipeline.service import EvidencePipeline
 from shared.schemas import ExtractedPaper, Job, Paper
 from pipeline.inference.packages import TrustedInputStore,PackageError,unpack_result,import_result
 from api.review import Review, ProjectSummary, build_review, download_name, render_docx, render_markdown
+from api.discovery import SELECTION_METHOD, BasePaperFinder
 from api.jobs import JobStore, JobWorker, QueueFull
 
 
@@ -37,6 +38,7 @@ class ProcessRequest(BaseModel):
     representation_profile: Literal["baseline", "table_context_v1", "accuracy_v1", "semantic_v1"] = "baseline"
     generation_profile: Literal["default", "bounded"] = "default"
     extraction_mode: Literal["quotation", "selection_v1"] = "quotation"
+    field_set: Literal["baseline", "comparison_v1"] = "baseline"
     representation: Literal["pdf", "jats_xml"] | None = None
     document_base64: str | None = Field(default=None, max_length=53_333_336)
 
@@ -44,7 +46,30 @@ class ProcessRequest(BaseModel):
     def coherent_selection_context(self):
         if (self.extraction_mode=="selection_v1") != (self.context_mode=="relationship_v1"):
             raise ValueError("selection_v1 and relationship_v1 must be selected together")
+        if self.field_set != "baseline" and self.extraction_mode != "quotation":
+            raise ValueError("comparison_v1 requires quotation extraction")
         return self
+
+
+class CompareRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    query: str = Field(min_length=1, max_length=500)
+    limit: int = Field(default=10, ge=1, le=20)
+    start_year: int = Field(default=1900, ge=1600)
+    end_year: int = Field(default=2026, le=2100)
+    retrieval: Literal["five_query", "hybrid", "table_aware_v1"] = "five_query"
+    # bounded: one concise quotation per field within a 2048-token output cap,
+    # which suits a comparison table with eleven fields.
+    generation_profile: Literal["default", "bounded"] = "bounded"
+
+
+class CompareResponse(BaseModel):
+    project_id: str
+    query: str
+    selection_method: str
+    papers: list[Paper]
+    job_ids: list[str]
+    not_queued: list[dict[str, str]] = Field(default_factory=list)
 
 
 class DiscoverRequest(BaseModel):
@@ -86,7 +111,7 @@ def default_pipeline(req: ProcessRequest):
     return EvidencePipeline(LiteratureSource(), ChromaIndex(req.project_id, encoder=shared_encoder()), llm,
                             retrieval=req.retrieval, context_mode=req.context_mode,
                             representation_profile=req.representation_profile,
-                            extraction_mode=req.extraction_mode,
+                            extraction_mode=req.extraction_mode, field_set=req.field_set,
                             context_builder={"revised": revised_context, "table_aware_v1": table_aware_context}.get(req.context_mode))
 
 
@@ -109,7 +134,8 @@ def cors_origins_from_env() -> list[str]:
 
 def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/inference-inputs",inference_result_root="data/inference-results",
                job_db: str | Path | None = None, max_active_jobs: int = 100,
-               cors_origins: list[str] | None = None) -> FastAPI:
+               cors_origins: list[str] | None = None, paper_finder: BasePaperFinder | None = None) -> FastAPI:
+    paper_finder = paper_finder or BasePaperFinder()
     # Jobs persist in SQLite (RGPT_JOB_DB, default data/jobs.sqlite3); see api/jobs.py.
     job_store = JobStore(job_db or os.getenv("RGPT_JOB_DB", "data/jobs.sqlite3"), max_active=max_active_jobs)
     execution_lock = threading.Lock()
@@ -202,18 +228,45 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
 
     worker = JobWorker(job_store, work)
 
-    @app.post("/api/jobs", response_model=Job, status_code=202)
-    def start_job(req: ProcessRequest):
+    def enqueue(req: ProcessRequest) -> Job:
         data = validate_request(req)
         job = Job(job_id=uuid.uuid4().hex, project_id=req.project_id)
         # The document is stored once as bytes, not again inside the request JSON.
         stored = req.model_copy(update={"document_base64": None, "representation": req.representation})
+        job_store.enqueue(job, stored.model_dump_json(), data)
+        return job
+
+    @app.post("/api/jobs", response_model=Job, status_code=202)
+    def start_job(req: ProcessRequest):
         try:
-            job_store.enqueue(job, stored.model_dump_json(), data)
+            job = enqueue(req)
         except QueueFull:
             raise HTTPException(429, "job queue is full") from None
         worker.notify()
         return job
+
+    @app.post("/api/projects/{project_id}/compare", response_model=CompareResponse, status_code=202)
+    def compare(req: CompareRequest, project_id: str = FastAPIPath(min_length=1, max_length=200)):
+        """Find relevance-ranked base papers for a topic and queue one comparison job each."""
+        if req.start_year > req.end_year:
+            raise HTTPException(422, "start_year exceeds end_year")
+        try:
+            papers = paper_finder.find(req.query, req.limit, (req.start_year, req.end_year))
+        except Exception as exc:
+            raise HTTPException(502, {"stage": "discovery", "code": type(exc).__name__}) from exc
+        job_store.record_search(project_id, req.query, req.model_dump(exclude={"query"}))
+        job_ids, not_queued = [], []
+        for paper in papers:
+            try:
+                job_ids.append(enqueue(ProcessRequest(project_id=project_id, paper=paper, retrieval=req.retrieval,
+                                                      generation_profile=req.generation_profile,
+                                                      field_set="comparison_v1")).job_id)
+            except QueueFull:
+                not_queued.append({"paper_id": paper.paper_id, "reason": "job queue is full"})
+        if job_ids:
+            worker.notify()
+        return CompareResponse(project_id=project_id, query=req.query, selection_method=SELECTION_METHOD,
+                               papers=papers, job_ids=job_ids, not_queued=not_queued)
 
     @app.get("/api/jobs", response_model=list[Job])
     def list_jobs(project_id: str | None = Query(default=None, max_length=200),
@@ -231,7 +284,8 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
         records = job_store.project_records(project_id)
         if not records:
             raise HTTPException(404, "project has no jobs")
-        return build_review(project_id, records)
+        search = job_store.latest_search(project_id)
+        return build_review(project_id, records, topic=search["query"] if search else None)
 
     @app.get("/api/projects/{project_id}/review", response_model=Review)
     def get_review(project_id: str):

@@ -12,7 +12,7 @@ from shared.schemas import LLMResponse
 from pipeline.extraction.prompt import FIELDS
 
 
-def extraction_schema(user: str, max_candidates_per_field: int | None = None) -> dict:
+def extraction_schema(user: str, max_candidates_per_field: int | None = None, fields: tuple[str, ...] = FIELDS) -> dict:
     """Constrain complete source IDs; never repair shorthand IDs after generation.
 
     Ollama accepts a JSON Schema in format (official structured-outputs docs).
@@ -31,12 +31,12 @@ def extraction_schema(user: str, max_candidates_per_field: int | None = None) ->
         "required": ["value", "evidence_span", "chunk_id"], "additionalProperties": False}
     if max_candidates_per_field is not None and max_candidates_per_field < 1:
         raise ValueError("candidate budget must be positive")
-    arrays = {f: {"type": "array", "items": candidate} for f in FIELDS}
+    arrays = {f: {"type": "array", "items": candidate} for f in fields}
     if max_candidates_per_field is not None:
         for field in arrays.values():
             field["maxItems"] = max_candidates_per_field
     return {"type": "object", "properties": arrays,
-            "required": list(FIELDS), "additionalProperties": False}
+            "required": list(fields), "additionalProperties": False}
 
 
 def parse_object(text: str) -> dict:
@@ -58,13 +58,16 @@ class OllamaClient:
         self.observer = observer
         self.max_candidates_per_field = max_candidates_per_field
         self.schema_factory = schema_factory or extraction_schema
+        self.fields = FIELDS  # the pipeline sets this for non-baseline field sets
 
     def complete(self, system: str, user: str) -> LLMResponse:
         started = time.perf_counter()
         if self.max_candidates_per_field is not None and self.schema_factory is extraction_schema:
             system += f"\nReturn at most {self.max_candidates_per_field} concise source quotation(s) per field. Prefer the shortest complete supporting sentence."
         payload = {"model": self.model, "stream": False,
-            "format": self.schema_factory(user, self.max_candidates_per_field), "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "format": (extraction_schema(user, self.max_candidates_per_field, fields=self.fields)
+                       if self.schema_factory is extraction_schema
+                       else self.schema_factory(user, self.max_candidates_per_field)), "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             "options": {"temperature": 0, "seed": 42, "num_ctx": self.num_ctx, "num_predict": self.output_tokens}}
         if self.observer:
             self.observer("request", payload)

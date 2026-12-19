@@ -19,3 +19,24 @@ One result entry per complete model/dataset/metric/value relationship. Leave res
 when those relationships are not explicit. Related-work results are not this paper's own results.
 Abstract-only input cannot establish datasets, metrics or numerical experimental results.
 Output JSON only.'''
+
+
+# Named field sets. "baseline" is the audited set and its prompt above is
+# unchanged. "comparison_v1" adds `features` for the literature comparison
+# table; it is opt-in and has not been evaluated against the baseline.
+FIELD_SETS = {"baseline": FIELDS, "comparison_v1": FIELDS + ("features",)}
+
+_FEATURES_RULE = ("features: the paper's own focus, contributions and key features of its proposed\n"
+                  "approach, quoted from sentences where the authors state what they propose or focus on.\n")
+
+
+def system_prompt(field_set: str = "baseline") -> str:
+    if field_set == "baseline":
+        return SYSTEM
+    if field_set != "comparison_v1":
+        raise ValueError("unknown field set")
+    keys = "future_scope, key_findings.\nUse [] when"
+    if SYSTEM.count(keys) != 1 or SYSTEM.count("Output JSON only.") != 1:
+        raise RuntimeError("baseline prompt changed; update comparison_v1 deliberately")
+    return (SYSTEM.replace(keys, "future_scope, key_findings,\nfeatures.\nUse [] when")
+                  .replace("Output JSON only.", _FEATURES_RULE + "Output JSON only."))

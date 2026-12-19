@@ -45,16 +45,21 @@ npm run lint    # oxlint
 
 - **Projects:** pick an existing project (`GET /api/projects`) or name a new
   one. The current project is remembered in `localStorage`.
-- **Find papers** (`#find`): a topic, a year range, a paper limit (1-20, the
-  backend maximum) and a retrieval strategy. Search runs discovery
-  (`POST /api/papers/discover`); tick papers to queue one job each.
+- **Search and compare** (`#find`): a topic, a year range, the number of papers
+  (1-20) and a retrieval strategy. One click calls
+  `POST /api/projects/{id}/compare`, which picks relevance-ranked base papers
+  (open full text preferred) and queues a `comparison_v1` extraction for each.
+  The picked papers are listed with their relevance score and whether full text
+  is likely available.
 - **Progress** (`#progress`): a progress bar, counts by status and a per-paper
-  status table. It polls the review endpoint every 3 s while any job is queued
-  or running.
-- **Review table** (`#review`): papers × the 10 extracted fields. Cells show
-  verified verbatim quotations; "no verified evidence" means extraction ran and
-  nothing passed the evidence gate, and "not extracted" means the paper was
-  never read. Click a cell to open the evidence panel, with verification state,
-  abstain reason, quote, page, section, chunk ID and character offsets.
-- **Download** the review as Word or Markdown
-  (`GET /api/projects/{id}/review/download`).
+  status table. It polls every 3 s while any job is queued or running.
+- **Comparison table** (`#review`): one row per paper and the 9 agreed columns:
+  journal details (DOI, year, citation), problem statement, objective, research
+  gap, methodology, features (focused), results and discussion, limitations
+  and future scope. Cells show verified verbatim quotations. Empty cells say
+  why: "no verified evidence", "not extracted for this run" (a field missing
+  from that run's field set) or "not extracted" (the paper was never read).
+  Click a cell to open the evidence panel, grouped by underlying field, with
+  verification state, quote, page, section, chunk ID and offsets.
+- **Download** the review as Word (landscape comparison table plus evidence)
+  or Markdown.

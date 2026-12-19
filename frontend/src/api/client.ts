@@ -14,6 +14,8 @@ export type FieldValue = Schemas['FieldValue']
 export type Review = Schemas['Review']
 export type ReviewPaper = Schemas['ReviewPaper']
 export type ProjectSummary = Schemas['ProjectSummary']
+export type ReviewColumn = Schemas['ReviewColumn']
+export type CompareResponse = Schemas['CompareResponse']
 export type Retrieval = NonNullable<ProcessRequest['retrieval']>
 
 export const RETRIEVAL_OPTIONS: { value: Retrieval; label: string }[] = [
@@ -41,15 +43,18 @@ export function errorMessage(error: unknown): string {
   return 'request failed'
 }
 
-const EXTRACTED: ReadonlySet<string> = new Set(['COMPLETE', 'PARTIAL', 'ABSTAINED'])
-
-/** True when extraction ran, so a missing value means "no verified evidence"
- *  rather than "never read" (failed acquisition, parsing or indexing). */
-export function wasExtracted(paper: ReviewPaper): boolean {
-  return paper.job_status !== 'FAILED' && EXTRACTED.has(paper.extraction_status ?? '')
-}
-
 /** Only values the evidence gate returned and verified are shown as findings. */
 export function verifiedValues(values: FieldValue[] | undefined): FieldValue[] {
   return (values ?? []).filter(v => v.final === 'RETURNED' && v.status === 'VERIFIED' && v.value)
+}
+
+export function columnValues(paper: ReviewPaper, column: ReviewColumn): FieldValue[] {
+  return column.fields.flatMap(f => verifiedValues(paper.fields[f]))
+}
+
+export const CELL_TEXT: Record<string, string> = {
+  no_evidence: 'no verified evidence',
+  not_in_field_set: 'not extracted for this run',
+  not_extracted: 'not extracted',
+  pending: '…',
 }

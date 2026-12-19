@@ -1,6 +1,109 @@
 {
   "components": {
     "schemas": {
+      "CompareRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "end_year": {
+            "default": 2026,
+            "maximum": 2100.0,
+            "title": "End Year",
+            "type": "integer"
+          },
+          "generation_profile": {
+            "default": "bounded",
+            "enum": [
+              "default",
+              "bounded"
+            ],
+            "title": "Generation Profile",
+            "type": "string"
+          },
+          "limit": {
+            "default": 10,
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "query": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Query",
+            "type": "string"
+          },
+          "retrieval": {
+            "default": "five_query",
+            "enum": [
+              "five_query",
+              "hybrid",
+              "table_aware_v1"
+            ],
+            "title": "Retrieval",
+            "type": "string"
+          },
+          "start_year": {
+            "default": 1900,
+            "minimum": 1600.0,
+            "title": "Start Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "CompareRequest",
+        "type": "object"
+      },
+      "CompareResponse": {
+        "properties": {
+          "job_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Job Ids",
+            "type": "array"
+          },
+          "not_queued": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Not Queued",
+            "type": "array"
+          },
+          "papers": {
+            "items": {
+              "$ref": "#/components/schemas/Paper"
+            },
+            "title": "Papers",
+            "type": "array"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "selection_method": {
+            "title": "Selection Method",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "query",
+          "selection_method",
+          "papers",
+          "job_ids"
+        ],
+        "title": "CompareResponse",
+        "type": "object"
+      },
       "DiscoverRequest": {
         "properties": {
           "end_year": {
@@ -665,6 +768,15 @@
             "title": "Extraction Mode",
             "type": "string"
           },
+          "field_set": {
+            "default": "baseline",
+            "enum": [
+              "baseline",
+              "comparison_v1"
+            ],
+            "title": "Field Set",
+            "type": "string"
+          },
           "generation_profile": {
             "default": "default",
             "enum": [
@@ -778,19 +890,19 @@
       },
       "Review": {
         "properties": {
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewColumn"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
           "field_labels": {
             "additionalProperties": {
               "type": "string"
             },
             "title": "Field Labels",
             "type": "object"
-          },
-          "fields": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Fields",
-            "type": "array"
           },
           "generated_at": {
             "format": "date-time",
@@ -811,17 +923,54 @@
           "superseded_jobs": {
             "title": "Superseded Jobs",
             "type": "integer"
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topic"
           }
         },
         "required": [
           "project_id",
           "generated_at",
-          "fields",
+          "columns",
           "field_labels",
           "papers",
           "superseded_jobs"
         ],
         "title": "Review",
+        "type": "object"
+      },
+      "ReviewColumn": {
+        "properties": {
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "fields"
+        ],
+        "title": "ReviewColumn",
         "type": "object"
       },
       "ReviewPaper": {
@@ -837,10 +986,44 @@
             ],
             "title": "Acquisition Status"
           },
+          "cell_states": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Cell States",
+            "type": "object"
+          },
+          "citation": {
+            "title": "Citation",
+            "type": "string"
+          },
+          "citation_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Citation Count"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "doi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doi"
           },
           "extraction_status": {
             "anyOf": [
@@ -852,6 +1035,10 @@
               }
             ],
             "title": "Extraction Status"
+          },
+          "field_set": {
+            "title": "Field Set",
+            "type": "string"
           },
           "fields": {
             "additionalProperties": {
@@ -889,6 +1076,17 @@
             "title": "Ref",
             "type": "integer"
           },
+          "relevance_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Relevance Score"
+          },
           "retrieval": {
             "title": "Retrieval",
             "type": "string"
@@ -900,7 +1098,9 @@
           "job_status",
           "created_at",
           "paper",
+          "citation",
           "retrieval",
+          "field_set",
           "fields"
         ],
         "title": "ReviewPaper",
@@ -1451,6 +1651,58 @@
           }
         },
         "summary": "List Projects"
+      }
+    },
+    "/api/projects/{project_id}/compare": {
+      "post": {
+        "description": "Find relevance-ranked base papers for a topic and queue one comparison job each.",
+        "operationId": "compare_api_projects__project_id__compare_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompareRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompareResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compare"
       }
     },
     "/api/projects/{project_id}/review": {

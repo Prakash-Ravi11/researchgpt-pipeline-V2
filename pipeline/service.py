@@ -7,7 +7,7 @@ from shared.interfaces import AcquiredDocument
 from shared.schemas import ExtractedPaper, FieldValue, Paper, EvidenceBundle
 from pipeline.evidence.verification import verify_candidate
 from pipeline.extraction.context import current_context
-from pipeline.extraction.prompt import FIELDS, SYSTEM
+from pipeline.extraction.prompt import FIELD_SETS, system_prompt
 from pipeline.parsing.documents import process
 from pipeline.retrieval.retrievers import FiveQueryRetriever, HybridRetriever, TableAwareRetriever, scored_records
 
@@ -15,7 +15,7 @@ from pipeline.retrieval.retrievers import FiveQueryRetriever, HybridRetriever, T
 class EvidencePipeline:
     def __init__(self, source, index, llm, *, retrieval: str = "five_query", context_mode: str = "current",
                  max_words: int = 2500, context_builder=None, representation_profile: str = "baseline",
-                 extraction_mode: str = "quotation"):
+                 extraction_mode: str = "quotation", field_set: str = "baseline"):
         if retrieval not in ("five_query", "hybrid", "table_aware_v1"):
             raise ValueError("unknown retrieval mode")
         if context_mode != "current" and context_builder is None and context_mode!="relationship_v1":
@@ -31,11 +31,18 @@ class EvidencePipeline:
         if (context_mode=="relationship_v1") != (extraction_mode=="selection_v1"):
             raise ValueError("relationship context requires source selection")
         self.extraction_mode=extraction_mode
+        if field_set not in FIELD_SETS:
+            raise ValueError("unknown field set")
+        if field_set != "baseline" and extraction_mode != "quotation":
+            raise ValueError("non-baseline field sets require quotation extraction")
+        self.field_set, self.fields = field_set, FIELD_SETS[field_set]
+        if hasattr(llm, "fields"):
+            llm.fields = self.fields
 
     def run(self, paper: Paper, document: AcquiredDocument | None = None) -> ExtractedPaper:
         trace = {"retrieval": self.retrieval, "context_mode": self.context_mode, "stage_ms": {},
                  "representation_profile": self.representation_profile,
-                 "extraction_mode":self.extraction_mode,
+                 "extraction_mode":self.extraction_mode, "field_set": self.field_set,
                  "generation_profile": getattr(self.llm, "generation_profile", "custom_or_default")}
         started = time.perf_counter()
         stage = "acquisition"
@@ -70,7 +77,7 @@ class EvidencePipeline:
             trace["chunk_ids"] = [c.chunk_id for c in chunks]
             if not chunks:
                 return ExtractedPaper(paper_id=paper.paper_id, acquisition_status=paper.acquisition_status,
-                    status="ABSTAINED", fields={f: [FieldValue(field=f, abstain_reason="no_accessible_text")] for f in FIELDS}, trace=trace)
+                    status="ABSTAINED", fields={f: [FieldValue(field=f, abstain_reason="no_accessible_text")] for f in self.fields}, trace=trace)
             stage, t = "indexing", time.perf_counter()
             self.index.replace_paper(paper.paper_id, chunks)
             trace["stage_ms"][stage] = (time.perf_counter() - t) * 1000
@@ -95,21 +102,21 @@ class EvidencePipeline:
             release_encoder()
             if not context.chunks:
                 return ExtractedPaper(paper_id=paper.paper_id, acquisition_status=paper.acquisition_status, status="ABSTAINED",
-                    fields={f: [FieldValue(field=f, abstain_reason="no_evidence_within_context_budget")] for f in FIELDS}, trace=trace)
+                    fields={f: [FieldValue(field=f, abstain_reason="no_evidence_within_context_budget")] for f in self.fields}, trace=trace)
             stage, t = "extraction", time.perf_counter()
             if self.extraction_mode=="selection_v1":
                 from pipeline.extraction.selection import SYSTEM as selection_system
             else:
-                selection_system=SYSTEM
+                selection_system=system_prompt(self.field_set)
             response = self.llm.complete(selection_system, f"Paper: {paper.title}\nAcquisition: {paper.acquisition_status}\n\n{context.text}")
             trace["model"] = response.model_dump(exclude={"content"})
             trace["stage_ms"][stage] = (time.perf_counter() - t) * 1000
             parsed = response.content
-            if not any(key in parsed for key in FIELDS) or any(not isinstance(parsed.get(k, []), list) for k in FIELDS):
+            if not any(key in parsed for key in self.fields) or any(not isinstance(parsed.get(k, []), list) for k in self.fields):
                 raise ValueError("extraction response does not follow field-array schema")
             stage, t = "verification", time.perf_counter()
             fields = {}
-            for name in FIELDS:
+            for name in self.fields:
                 candidates = parsed.get(name, [])
                 if self.extraction_mode=="selection_v1":
                     from pipeline.extraction.selection import verify_selection
@@ -131,7 +138,7 @@ class EvidencePipeline:
             # Never reflect raw HTTP errors/credentials or arbitrary provider text.
             return ExtractedPaper(paper_id=paper.paper_id, acquisition_status=paper.acquisition_status,
                 status=statuses.get(stage, "EXTRACTION_FAILED"), trace=trace,
-                fields={f: [FieldValue(field=f, status="FAILED", abstain_reason="stage_failed")] for f in FIELDS},
+                fields={f: [FieldValue(field=f, status="FAILED", abstain_reason="stage_failed")] for f in self.fields},
                 errors=[{"stage": stage, "code": type(exc).__name__}],evidence_bundles=bundles)
         finally:
             try:
