@@ -5,13 +5,6 @@ const THIS_YEAR = new Date().getFullYear()
 const MAX_PAPERS = 20 // backend limit
 
 type Selection = { relevance_score?: number; full_text_likely?: boolean; source?: string }
-type Source = 'auto' | 'arxiv' | 'openalex' | 'semantic_scholar'
-const SOURCES: { value: Source; label: string; name: string }[] = [
-  { value: 'auto', label: 'arXiv, then OpenAlex if too few (recommended)', name: 'arXiv (and OpenAlex if needed)' },
-  { value: 'arxiv', label: 'arXiv only (free, full text, preprints)', name: 'arXiv' },
-  { value: 'openalex', label: 'OpenAlex only (all fields, journals, citations)', name: 'OpenAlex' },
-  { value: 'semantic_scholar', label: 'Semantic Scholar (needs API key)', name: 'Semantic Scholar' },
-]
 const SOURCE_NAMES: Record<string, string> = { arxiv: 'arXiv', openalex: 'OpenAlex', semantic_scholar: 'Semantic Scholar' }
 
 export function ComparePanel({ projectId, onQueued }: { projectId: string; onQueued: () => void }) {
@@ -20,7 +13,6 @@ export function ComparePanel({ projectId, onQueued }: { projectId: string; onQue
   const [endYear, setEndYear] = useState(Math.min(THIS_YEAR, 2026))
   const [limit, setLimit] = useState(10)
   const [retrieval, setRetrieval] = useState<Retrieval>('five_query')
-  const [source, setSource] = useState<Source>('auto')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<CompareResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -31,7 +23,7 @@ export function ComparePanel({ projectId, onQueued }: { projectId: string; onQue
     try {
       const { data, error: apiError } = await api.POST('/api/projects/{project_id}/compare', {
         params: { path: { project_id: projectId } },
-        body: { query: query.trim(), limit, start_year: startYear, end_year: endYear, retrieval, source },
+        body: { query: query.trim(), limit, start_year: startYear, end_year: endYear, retrieval },
       })
       if (!data) { setError(errorMessage(apiError)); return }
       setResult(data)
@@ -62,11 +54,6 @@ export function ComparePanel({ projectId, onQueued }: { projectId: string; onQue
         <label>Number of papers: {limit}
           <input type="range" min={1} max={MAX_PAPERS} value={limit} onChange={e => setLimit(Number(e.target.value))} />
         </label>
-        <label>Search in
-          <select value={source} onChange={e => setSource(e.target.value as Source)}>
-            {SOURCES.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
-        </label>
         <label>Retrieval strategy
           <select value={retrieval} onChange={e => setRetrieval(e.target.value as Retrieval)}>
             {RETRIEVAL_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -76,7 +63,7 @@ export function ComparePanel({ projectId, onQueued }: { projectId: string; onQue
           {busy ? 'Finding base papers…' : 'Search and compare'}
         </button>
       </form>
-      {busy && <p className="muted" role="status">Searching {SOURCES.find(o => o.value === source)?.name} and ranking abstracts. The first search loads the embedding model and can take one to two minutes on CPU.</p>}
+      {busy && <p className="muted" role="status">Searching arXiv (and OpenAlex if arXiv finds too few) and ranking abstracts. The first search loads the embedding model and can take one to two minutes on CPU.</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {result && (
         <div role="status">

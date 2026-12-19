@@ -30,6 +30,10 @@ Commands (clean venv, offline env vars): targeted tests 14 passed; full suite
 3 runs, 216 passed each (~33 s). `openapi.json` and `schema.d.ts`
 regenerated; frontend build and lint clean.
 
+Follow-up: at the user's request the frontend's "Search in" selector was
+removed, so the UI always uses `auto`. The API keeps the optional `source`
+field (default `auto`) for testing; the frontend build and lint are clean.
+
 Next action: the user restarts the backend and `npm run dev` and runs Search
 and compare with 2-3 papers once `qwen2.5:7b` is pulled.
 
