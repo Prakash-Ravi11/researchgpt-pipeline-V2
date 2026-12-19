@@ -35,6 +35,7 @@ export function errorMessage(error: unknown): string {
   if (error && typeof error === 'object' && 'detail' in error) {
     const detail = (error as { detail: unknown }).detail
     if (typeof detail === 'string') return detail
+    if (detail && typeof detail === 'object' && 'message' in detail) return String((detail as { message: unknown }).message)
     if (Array.isArray(detail)) {
       return detail.map((d: { loc?: unknown[]; msg?: string }) =>
         `${(d.loc ?? []).slice(1).join('.') || 'request'}: ${d.msg ?? 'invalid'}`).join('; ')

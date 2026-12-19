@@ -26,6 +26,28 @@ def full_text_likely(record: dict) -> bool:
     return bool((isinstance(pdf, dict) and pdf.get("url")) or ids.get("ArXiv") or ids.get("PubMedCentral"))
 
 
+def describe_discovery_error(exc: Exception) -> dict[str, str]:
+    """Stage, code and a user-facing message for a failed paper search."""
+    import requests
+    if isinstance(exc, (requests.ConnectionError, requests.Timeout)):
+        return {"stage": "discovery", "code": "network_unreachable",
+                "message": "Could not reach Semantic Scholar. Check the internet connection and try again."}
+    if isinstance(exc, RuntimeError) and "rate-limited" in str(exc):
+        return {"stage": "discovery", "code": "rate_limited",
+                "message": "Semantic Scholar is rate-limiting requests. Wait a minute and try again, or set a "
+                           "free S2_API_KEY in the backend's environment and restart it."}
+    if isinstance(exc, requests.HTTPError):
+        status = getattr(exc.response, "status_code", None)
+        return {"stage": "discovery", "code": f"http_{status}",
+                "message": f"Semantic Scholar returned an error (HTTP {status}). Try again later."}
+    if isinstance(exc, OSError) and ("local_files_only" in str(exc) or "snapshot" in str(exc).lower()):
+        return {"stage": "ranking", "code": "embedding_model_unavailable",
+                "message": "The BGE-M3 embedding model is not in the local cache. Start the backend once with "
+                           "RGPT_ALLOW_MODEL_DOWNLOAD=1 to download it."}
+    return {"stage": "discovery", "code": type(exc).__name__,
+            "message": f"Paper search failed ({type(exc).__name__}). See the backend terminal for details."}
+
+
 def _default_fetch(query: str, years: tuple[int, int], pool: int) -> list[dict]:
     from src.collection.semantic_scholar import fetch_candidates
     return fetch_candidates(query, years, pool, os.getenv("S2_API_KEY"))

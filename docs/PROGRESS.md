@@ -1,5 +1,26 @@
 # Progress
 
+### First live compare attempt: Semantic Scholar unreachable, then rate-limited - 2026-12-19
+
+The user's first real "Search and compare" ("Variations in Finetuning Metrics",
+10 papers) showed only "request failed". Reproducing with `BasePaperFinder`
+outside the API showed two causes. First, a transient DNS failure for
+`api.semanticscholar.org`; arXiv and Google were reachable minutes later.
+Then a persistent anonymous rate limit: 6 retries over 71.8 s, all HTTP 429,
+with no `S2_API_KEY` set. The backend returned 502 with an object `detail`
+that the frontend did not display.
+
+Fix: `describe_discovery_error` maps network failures, rate limiting, HTTP
+errors and a missing embedding model to `stage`, `code` and a plain
+`message`, for both compare and discover. The frontend shows `detail.message`.
+New unit test; full suite 210 passed in 84.06 s, slower than the earlier
+~22 s while the user's backend and Ollama were running. Frontend build and
+lint are clean. No live search succeeded, so BGE-M3 ranking on real
+abstracts and live extraction remain unverified.
+
+Next action, pending the user: a free Semantic Scholar API key in
+`S2_API_KEY`, or a keyless discovery fallback such as OpenAlex.
+
 ### Topic comparison: base-paper search, comparison_v1 fields and the 9-column table - 2026-12-19
 
 Branch `feat/frontend-integration`. The user specified the product flow:

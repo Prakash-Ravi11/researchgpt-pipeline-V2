@@ -163,3 +163,13 @@ def test_compare_reports_discovery_failure(tmp_path):
     client = TestClient(create_app(job_db=tmp_path / "jobs.sqlite3", cors_origins=[], paper_finder=Broken()))
     response = client.post("/api/projects/p/compare", json={"query": "x"})
     assert response.status_code == 502 and response.json()["detail"]["code"] == "ConnectionError"
+    assert "backend terminal" in response.json()["detail"]["message"]
+
+
+@pytest.mark.unit
+def test_discovery_errors_have_actionable_messages():
+    import requests
+    from api.discovery import describe_discovery_error
+    assert describe_discovery_error(requests.ConnectionError("dns"))["code"] == "network_unreachable"
+    limited = describe_discovery_error(RuntimeError("Still rate-limited after all retries."))
+    assert limited["code"] == "rate_limited" and "S2_API_KEY" in limited["message"]

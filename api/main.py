@@ -25,7 +25,7 @@ from pipeline.service import EvidencePipeline
 from shared.schemas import ExtractedPaper, Job, Paper
 from pipeline.inference.packages import TrustedInputStore,PackageError,unpack_result,import_result
 from api.review import Review, ProjectSummary, build_review, download_name, render_docx, render_markdown
-from api.discovery import SELECTION_METHOD, BasePaperFinder
+from api.discovery import SELECTION_METHOD, BasePaperFinder, describe_discovery_error
 from api.jobs import JobStore, JobWorker, QueueFull
 
 
@@ -188,7 +188,7 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
         try:
             return LiteratureSource().discover(req.query, req.limit, (req.start_year, req.end_year))
         except Exception as exc:
-            raise HTTPException(502, {"stage": "discovery", "code": type(exc).__name__}) from exc
+            raise HTTPException(502, describe_discovery_error(exc)) from exc
 
     def validate_request(req):
         if (req.document_base64 is None) != (req.representation is None):
@@ -253,7 +253,7 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
         try:
             papers = paper_finder.find(req.query, req.limit, (req.start_year, req.end_year))
         except Exception as exc:
-            raise HTTPException(502, {"stage": "discovery", "code": type(exc).__name__}) from exc
+            raise HTTPException(502, describe_discovery_error(exc)) from exc
         job_store.record_search(project_id, req.query, req.model_dump(exclude={"query"}))
         job_ids, not_queued = [], []
         for paper in papers:
