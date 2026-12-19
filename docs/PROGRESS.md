@@ -1,5 +1,53 @@
 # Progress
 
+### Retrieval-only comparison of five_query, table_aware_v1 and hybrid - 2026-12-19
+
+Branch `feat/hybrid-retriever`, created from `rest-of-the-implementations` at
+`915bf13`. Added `scripts/compare_retrieval.py`. No LLM is called. The run
+covered three public arXiv PDFs: `1706.03762v7` and the two arXiv papers in
+the six-paper corpus, `2503.18174v1` and `2411.07396v1`. Each was downloaded,
+validated through the upload path and parsed with `semantic_v1`. Each was
+embedded once on CPU with the pinned BGE-M3 revision and an on-disk vector
+cache. All three retrievers searched the same Chroma index, and the same
+`current` 2500-word context decided delivery. Chunk counts reproduce the
+earlier runs: 432, 108 and 289.
+
+| Paper | Mode | Retrieved | Delivered | Table chunks delivered | Bibliography/appendix ("references") delivered |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1706.03762v7 | five_query | 133 | 70 | 6 | 1 |
+| | table_aware_v1 | 152 | 81 | 24 | 0 |
+| | hybrid | 50 | 50 | 2 | 23 |
+| 2503.18174v1 | five_query | 85 | 62 | 4 | 0 |
+| | table_aware_v1 | 88 | 64 | 7 | 0 |
+| | hybrid | 50 | 20 | 0 | 3 |
+| 2411.07396v1 | five_query | 126 | 50 | 2 | 0 |
+| | table_aware_v1 | 155 | 55 | 9 | 0 |
+| | hybrid | 50 | 50 | 4 | 18 |
+
+The chunks hybrid delivered under the "references" label were inspected.
+They are mostly bibliography entries that BM25 matched on generic query words
+in citation titles, such as "evaluation", "benchmark" and "survey". The rest
+are appendix fragments that the parser also labels as references.
+five_query and table_aware_v1 assemble chunks in source order up to 2500
+words. They delivered no chunk from the final third of two papers, and no
+`conclusion` chunk from `2411.07396v1`. Hybrid delivers in score order and
+reached the conclusion. All three modes delivered the Table 2 BLEU probe
+chunks (28.4 and 41.8) for `1706.03762v7`. These probes are agent-checked,
+not independent gold.
+
+There are no relevance labels, so these are objective proxies, not accuracy.
+The parser's section labels are coarse; for example, it labels 143 of the
+432 Attention chunks `abstract`. CPU encoding took 34.7 s and 49.4 s for 108
+and 289 chunks. The first paper's 879.9 s includes the one-time model download
+and load. The total run took 980.9 s on 16 logical CPUs, with no GPU. The
+report is `docs/evidence/retrieval_comparison.json`. PDFs, vectors and the
+index stay ignored under `outputs/retrieval-comparison/run-01/`.
+
+Conclusion: do not make hybrid the default. Next action, pending user
+decision: add an opt-in `hybrid_v2` that excludes bibliography chunks and
+adds table-link expansion. Leave `hybrid_rrf_v1` unchanged as the baseline,
+then rerun this comparison from the cache.
+
 ### Checkpoint isolation and clean test reproduction - 2026-12-09
 
 New six-paper checkpoints record the run ID, canonical paper ID, approved
