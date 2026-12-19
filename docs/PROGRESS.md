@@ -1,5 +1,56 @@
 # Progress
 
+### Frontend features: projects, discovery, batch progress, review table and review download - 2026-12-19
+
+Branch `feat/frontend-integration`. The user defined "features" as frontend
+work: a tabular literature review, a paper limit, a retrieval-strategy choice,
+downloading a review document, plus batch progress, projects and an evidence
+viewer. They chose topic search for adding papers, a review document for the
+"template" download, and merging the job queue into this branch.
+
+- Merge `e7f5865`: `feat/job-queue-db` merged locally (not pushed).
+  `create_app` keeps `job_db`/`max_active_jobs` and `cors_origins`, and every
+  PROGRESS entry is kept. `api.openapi_export` now uses a throwaway job
+  database, so exporting never creates `data/jobs.sqlite3`.
+- Backend: `JobStore.projects()` and `project_records()`. New
+  `api/review.py`, with `build_review` keeping the newest job per paper ID and
+  Markdown/Word renderers. New endpoints: `GET /api/projects`,
+  `GET /api/projects/{id}/review` and `.../review/download?format=docx|md`.
+  The document uses only stored results: verified verbatim quotations with
+  `[ref, page, section]`, a per-field "no verified evidence" list that covers
+  only papers whose extraction ran, and references. No model is called. New
+  core dependency `python-docx>=1.1,<2`, tested at 1.2.0 (pinned in
+  `requirements-tested.txt`). CORS also exposes `Content-Disposition`.
+- Frontend: a project switcher, three hash-linked tabs (`#find`,
+  `#progress`, `#review`), a polling hook, a review table with a sticky
+  paper column and an evidence drawer. Downloads are plain links.
+
+Verification:
+- pytest: `tests/test_review.py` has a unit test of synthetic records
+  (newest-job dedupe, verified-only values, failed paper excluded from the
+  evidence lists, Markdown escaping, Word content read back) and an
+  integration test. The integration test uses real parsing, Chroma and the
+  evidence gate with the TinyEncoder and QuotedFixtureLLM doubles, through
+  the projects, review and both download endpoints. Full suite after the last
+  change: 204 passed in 21.34 s (the earlier 202, plus 2).
+- Frontend: `npm run build` and `npm run lint` are clean.
+- UI: a local demo backend from the scratch folder, not committed, ran the
+  same fixture doubles. Two jobs were seeded: one PARTIAL and one expected
+  acquisition failure. Headless Chrome screenshots of `#find`, `#progress`
+  and `#review` were checked. They exposed two defects that were then fixed:
+  the Search button overlapped the dropdown, and the failed paper showed "no
+  verified evidence" in every cell and in the documents. It is now "not
+  extracted" and appears only in the paper list. Downloaded Word and Markdown
+  were read back. The Chrome extension was not connected, so the evidence
+  drawer was not clicked or seen.
+- Not exercised live: topic discovery against Semantic Scholar (network) and
+  real Qwen extraction.
+
+Next action: add `hybrid_v2` to `RETRIEVAL_OPTIONS` after
+`feat/hybrid-retriever` merges. Then add the frontend CI job after
+`ci/github-actions` merges, and possibly UI tests (for example Playwright)
+for the drawer and form flows. Then item 2, Docker.
+
 ### Frontend starter app (React + TypeScript + Vite) - 2026-12-19
 
 Branch `feat/frontend-integration`. Scaffolded `frontend/` from the official

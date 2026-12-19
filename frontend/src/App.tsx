@@ -1,13 +1,30 @@
 import { useEffect, useState } from 'react'
 import { api } from './api/client'
-import { JobForm } from './JobForm'
-import { JobView } from './JobView'
+import { DiscoverPanel } from './DiscoverPanel'
+import { ProgressPanel } from './ProgressPanel'
+import { ProjectBar } from './ProjectBar'
+import { ReviewTable } from './ReviewTable'
+import { useProjectReview } from './useProjectReview'
 
 type Health = 'checking' | 'ok' | 'unreachable'
+type Tab = 'find' | 'progress' | 'review'
+const TABS: Tab[] = ['find', 'progress', 'review']
+const tabFromHash = (): Tab => (TABS as string[]).includes(location.hash.slice(1)) ? location.hash.slice(1) as Tab : 'find'
+const PROJECT_KEY = 'researchgpt.project'
 
 export default function App() {
   const [health, setHealth] = useState<Health>('checking')
-  const [jobId, setJobId] = useState<string | null>(null)
+  const [projectId, setProjectId] = useState(() => localStorage.getItem(PROJECT_KEY) || 'my-review')
+  const [tab, setTabState] = useState<Tab>(tabFromHash)
+  // The URL hash mirrors the tab, so #progress and #review are linkable.
+  const setTab = (t: Tab) => { if (location.hash !== '#' + t) location.hash = t; setTabState(t) }
+  useEffect(() => {
+    const onHash = () => setTabState(tabFromHash())
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
+  const [projectsVersion, setProjectsVersion] = useState(0)
+  const { review, error, loading, refresh } = useProjectReview(projectId)
 
   useEffect(() => {
     let cancelled = false
@@ -17,14 +34,46 @@ export default function App() {
     return () => { cancelled = true }
   }, [])
 
+  useEffect(() => { localStorage.setItem(PROJECT_KEY, projectId) }, [projectId])
+
+  function selectProject(id: string) {
+    setProjectId(id)
+    setTab('find')
+  }
+
+  function queued() {
+    setProjectsVersion(v => v + 1)
+    refresh()
+    setTab('progress')
+  }
+
+  const empty = !loading && !review
   return (
     <main>
-      <header>
-        <h1>ResearchGPT</h1>
-        <span className={`badge badge-${health}`}>API {health}</span>
+      <header className="row space-between">
+        <div className="row">
+          <h1>ResearchGPT</h1>
+          <span className={`badge badge-${health}`}>API {health}</span>
+        </div>
+        <ProjectBar projectId={projectId} onSelect={selectProject} refreshKey={projectsVersion} />
       </header>
-      <JobForm onSubmitted={setJobId} />
-      {jobId && <JobView key={jobId} jobId={jobId} />}
+
+      <nav className="tabs" role="tablist">
+        {TABS.map(t => (
+          <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
+            {{ find: 'Find papers', progress: 'Progress', review: 'Review table' }[t]}
+          </button>
+        ))}
+      </nav>
+
+      {error && <p className="error" role="alert">{error}</p>}
+      {tab === 'find' && <DiscoverPanel projectId={projectId} onQueued={queued} />}
+      {tab !== 'find' && loading && <section className="card">Loading…</section>}
+      {tab !== 'find' && empty && (
+        <section className="card">No papers in “{projectId}” yet. Use Find papers to add some.</section>
+      )}
+      {tab === 'progress' && review && <ProgressPanel review={review} />}
+      {tab === 'review' && review && <ReviewTable review={review} />}
     </main>
   )
 }

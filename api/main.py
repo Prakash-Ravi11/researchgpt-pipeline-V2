@@ -12,7 +12,7 @@ from pathlib import Path
 from functools import lru_cache
 from typing import Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -24,6 +24,7 @@ from pipeline.retrieval.index import BGEEncoder, ChromaIndex
 from pipeline.service import EvidencePipeline
 from shared.schemas import ExtractedPaper, Job, Paper
 from pipeline.inference.packages import TrustedInputStore,PackageError,unpack_result,import_result
+from api.review import Review, ProjectSummary, build_review, download_name, render_docx, render_markdown
 from api.jobs import JobStore, JobWorker, QueueFull
 
 
@@ -89,6 +90,8 @@ def default_pipeline(req: ProcessRequest):
                             context_builder={"revised": revised_context, "table_aware_v1": table_aware_context}.get(req.context_mode))
 
 
+DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
 # Vite dev server defaults. Override with RGPT_CORS_ORIGINS (comma-separated
 # exact origins); set it to an empty string to disable CORS entirely.
 DEFAULT_CORS_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173")
@@ -126,7 +129,8 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
     if origins:
         # No cookies or auth headers are used, so credentials stay disabled.
         app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False,
-                           allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
+                           allow_methods=["GET", "POST"], allow_headers=["Content-Type"],
+                           expose_headers=["Content-Disposition"])
     inference_store=TrustedInputStore(inference_input_root)
 
     @app.post("/api/inference/import",response_model=ExtractedPaper)
@@ -217,6 +221,32 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
                   limit: int = Query(default=50, ge=1, le=200)):
         # Newest first; results are omitted here. Fetch a single job for its result.
         return job_store.list(project_id=project_id, status=status, limit=limit)
+
+    @app.get("/api/projects", response_model=list[ProjectSummary])
+    def list_projects(limit: int = Query(default=100, ge=1, le=200)):
+        # Projects exist implicitly: one per project_id that has at least one job.
+        return job_store.projects(limit)
+
+    def project_review(project_id: str) -> Review:
+        records = job_store.project_records(project_id)
+        if not records:
+            raise HTTPException(404, "project has no jobs")
+        return build_review(project_id, records)
+
+    @app.get("/api/projects/{project_id}/review", response_model=Review)
+    def get_review(project_id: str):
+        return project_review(project_id)
+
+    @app.get("/api/projects/{project_id}/review/download",
+             responses={200: {"content": {"text/markdown": {}, DOCX_MEDIA_TYPE: {}}}})
+    def download_review(project_id: str, format: Literal["md", "docx"] = "docx"):
+        review = project_review(project_id)
+        if format == "md":
+            body, media = render_markdown(review).encode("utf-8"), "text/markdown; charset=utf-8"
+        else:
+            body, media = render_docx(review), DOCX_MEDIA_TYPE
+        return Response(body, media_type=media, headers={
+            "Content-Disposition": f'attachment; filename="{download_name(project_id, format)}"'})
 
     @app.get("/api/jobs/{job_id}", response_model=Job)
     def get_job(job_id: str):

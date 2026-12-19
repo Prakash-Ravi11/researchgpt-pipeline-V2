@@ -157,6 +157,26 @@ class JobStore:
                 f"{where} ORDER BY created_at DESC, rowid DESC LIMIT ?", (*params, limit)).fetchall()
         return [self._job(row) for row in rows]
 
+    def projects(self, limit: int = 200) -> list[dict]:
+        """One summary per project, most recently active first."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT project_id, COUNT(*) AS jobs, "
+                "SUM(status='QUEUED') AS queued, SUM(status='RUNNING') AS running, "
+                "SUM(status='COMPLETE') AS complete, SUM(status='PARTIAL') AS partial, "
+                "SUM(status='FAILED') AS failed, MAX(created_at) AS last_created_at "
+                "FROM jobs GROUP BY project_id ORDER BY last_created_at DESC, project_id LIMIT ?",
+                (limit,)).fetchall()
+        return [dict(row) for row in rows]
+
+    def project_records(self, project_id: str, limit: int = 200) -> list[dict]:
+        """Request and result for each of a project's jobs, oldest first."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT job_id, status, created_at, request_json, result_json, error FROM jobs "
+                "WHERE project_id=? ORDER BY created_at, rowid LIMIT ?", (project_id, limit)).fetchall()
+        return [dict(row) for row in rows]
+
     def has_queued(self) -> bool:
         with self._connect() as conn:
             return conn.execute("SELECT 1 FROM jobs WHERE status='QUEUED' LIMIT 1").fetchone() is not None

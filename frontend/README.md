@@ -41,11 +41,20 @@ npm run build   # tsc -b type check, then vite build
 npm run lint    # oxlint
 ```
 
-## What the starter does
+## Features
 
-- Shows whether the API is reachable (`GET /api/health`).
-- Starts a job (`POST /api/jobs`) for an arXiv ID or DOI, with an optional
-  PDF upload and a retrieval-mode choice.
-- Polls `GET /api/jobs/{job_id}` every 2 s until the job is COMPLETE, PARTIAL
-  or FAILED, then lists each extracted field with its status and evidence
-  quote.
+- **Projects:** pick an existing project (`GET /api/projects`) or name a new
+  one. The current project is remembered in `localStorage`.
+- **Find papers** (`#find`): a topic, a year range, a paper limit (1-20, the
+  backend maximum) and a retrieval strategy. Search runs discovery
+  (`POST /api/papers/discover`); tick papers to queue one job each.
+- **Progress** (`#progress`): a progress bar, counts by status and a per-paper
+  status table. It polls the review endpoint every 3 s while any job is queued
+  or running.
+- **Review table** (`#review`): papers × the 10 extracted fields. Cells show
+  verified verbatim quotations; "no verified evidence" means extraction ran and
+  nothing passed the evidence gate, and "not extracted" means the paper was
+  never read. Click a cell to open the evidence panel, with verification state,
+  abstain reason, quote, page, section, chunk ID and character offsets.
+- **Download** the review as Word or Markdown
+  (`GET /api/projects/{id}/review/download`).

@@ -107,6 +107,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Projects */
+        get: operations["list_projects_api_projects_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Review */
+        get: operations["get_review_api_projects__project_id__review_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/review/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Review */
+        get: operations["download_review_api_projects__project_id__review_download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -431,6 +482,75 @@ export interface components {
              */
             retrieval?: "five_query" | "hybrid" | "table_aware_v1";
         };
+        /** ProjectSummary */
+        ProjectSummary: {
+            /** Complete */
+            complete: number;
+            /** Failed */
+            failed: number;
+            /** Jobs */
+            jobs: number;
+            /**
+             * Last Created At
+             * Format: date-time
+             */
+            last_created_at: string;
+            /** Partial */
+            partial: number;
+            /** Project Id */
+            project_id: string;
+            /** Queued */
+            queued: number;
+            /** Running */
+            running: number;
+        };
+        /** Review */
+        Review: {
+            /** Field Labels */
+            field_labels: {
+                [key: string]: string;
+            };
+            /** Fields */
+            fields: string[];
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Papers */
+            papers: components["schemas"]["ReviewPaper"][];
+            /** Project Id */
+            project_id: string;
+            /** Superseded Jobs */
+            superseded_jobs: number;
+        };
+        /** ReviewPaper */
+        ReviewPaper: {
+            /** Acquisition Status */
+            acquisition_status?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Extraction Status */
+            extraction_status?: string | null;
+            /** Fields */
+            fields: {
+                [key: string]: components["schemas"]["FieldValue"][];
+            };
+            /** Job Error */
+            job_error?: string | null;
+            /** Job Id */
+            job_id: string;
+            /** Job Status */
+            job_status: string;
+            paper: components["schemas"]["Paper"];
+            /** Ref */
+            ref: number;
+            /** Retrieval */
+            retrieval: string;
+        };
         /** SemanticBinding */
         SemanticBinding: {
             /** Benchmark */
@@ -712,6 +832,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExtractedPaper"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_projects_api_projects_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_review_api_projects__project_id__review_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Review"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_review_api_projects__project_id__review_download_get: {
+        parameters: {
+            query?: {
+                format?: "md" | "docx";
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": unknown;
+                    "text/markdown": unknown;
                 };
             };
             /** @description Validation Error */
