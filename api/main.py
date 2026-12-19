@@ -7,11 +7,12 @@ import os
 import threading
 import uuid
 import zipfile
+from contextlib import asynccontextmanager
 from pathlib import Path
 from functools import lru_cache
 from typing import Literal
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -23,6 +24,7 @@ from pipeline.retrieval.index import BGEEncoder, ChromaIndex
 from pipeline.service import EvidencePipeline
 from shared.schemas import ExtractedPaper, Job, Paper
 from pipeline.inference.packages import TrustedInputStore,PackageError,unpack_result,import_result
+from api.jobs import JobStore, JobWorker, QueueFull
 
 
 class ProcessRequest(BaseModel):
@@ -103,15 +105,28 @@ def cors_origins_from_env() -> list[str]:
 
 
 def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/inference-inputs",inference_result_root="data/inference-results",
+               job_db: str | Path | None = None, max_active_jobs: int = 100,
                cors_origins: list[str] | None = None) -> FastAPI:
-    app = FastAPI(title="ResearchGPT V2", version="0.1.0")
+    # Jobs persist in SQLite (RGPT_JOB_DB, default data/jobs.sqlite3); see api/jobs.py.
+    job_store = JobStore(job_db or os.getenv("RGPT_JOB_DB", "data/jobs.sqlite3"), max_active=max_active_jobs)
+    execution_lock = threading.Lock()
+    worker: JobWorker | None = None
+
+    @asynccontextmanager
+    async def lifespan(app):
+        # Resume jobs left QUEUED by a previous process; RUNNING ones are marked
+        # interrupted when the store is first opened.
+        if job_store.has_queued():
+            worker.start()
+        yield
+        worker.stop()
+
+    app = FastAPI(title="ResearchGPT V2", version="0.1.0", lifespan=lifespan)
     origins = cors_origins_from_env() if cors_origins is None else list(cors_origins)
     if origins:
         # No cookies or auth headers are used, so credentials stay disabled.
         app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False,
                            allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
-    jobs: dict[str, Job] = {}
-    job_lock, execution_lock = threading.Lock(), threading.Lock()
     inference_store=TrustedInputStore(inference_input_root)
 
     @app.post("/api/inference/import",response_model=ExtractedPaper)
@@ -134,7 +149,7 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
     @app.get("/api/health")
     def health():
         return {"status": "ok", "service": "researchgpt-v2", "port": 8000,
-                "inference_readiness": "not_probed", "job_storage": "process_local"}
+                "inference_readiness": "not_probed", "job_storage": "sqlite"}
 
     @app.post("/api/papers/discover", response_model=list[Paper])
     def discover(req: DiscoverRequest):
@@ -174,38 +189,38 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
     def process_paper(req: ProcessRequest):
         return execute(req, validate_request(req))
 
-    def work(job_id, req, data):
-        with job_lock:
-            jobs[job_id] = jobs[job_id].model_copy(update={"status": "RUNNING"})
-        try:
-            result = execute(req, data)
-            status = "FAILED" if result.status.endswith("FAILED") else (
-                "COMPLETE" if result.status == "COMPLETE" else "PARTIAL")
-            with job_lock:
-                jobs[job_id] = jobs[job_id].model_copy(update={"status": status, "result": result})
-        except Exception as exc:
-            with job_lock:
-                jobs[job_id] = jobs[job_id].model_copy(update={"status": "FAILED", "error": type(exc).__name__})
+    def work(request_json, data):
+        req = ProcessRequest.model_validate_json(request_json)
+        result = execute(req, data)
+        status = "FAILED" if result.status.endswith("FAILED") else (
+            "COMPLETE" if result.status == "COMPLETE" else "PARTIAL")
+        return status, result, None
+
+    worker = JobWorker(job_store, work)
 
     @app.post("/api/jobs", response_model=Job, status_code=202)
-    def start_job(req: ProcessRequest, background: BackgroundTasks):
+    def start_job(req: ProcessRequest):
         data = validate_request(req)
         job = Job(job_id=uuid.uuid4().hex, project_id=req.project_id)
-        with job_lock:
-            if len(jobs) >= 100:
-                removable = next((j for j, value in jobs.items() if value.status not in ("QUEUED", "RUNNING")), None)
-                if removable:
-                    del jobs[removable]
-                else:
-                    raise HTTPException(429, "job queue is full")
-            jobs[job.job_id] = job
-        background.add_task(work, job.job_id, req, data)
+        # The document is stored once as bytes, not again inside the request JSON.
+        stored = req.model_copy(update={"document_base64": None, "representation": req.representation})
+        try:
+            job_store.enqueue(job, stored.model_dump_json(), data)
+        except QueueFull:
+            raise HTTPException(429, "job queue is full") from None
+        worker.notify()
         return job
+
+    @app.get("/api/jobs", response_model=list[Job])
+    def list_jobs(project_id: str | None = Query(default=None, max_length=200),
+                  status: Literal["QUEUED", "RUNNING", "COMPLETE", "PARTIAL", "FAILED"] | None = None,
+                  limit: int = Query(default=50, ge=1, le=200)):
+        # Newest first; results are omitted here. Fetch a single job for its result.
+        return job_store.list(project_id=project_id, status=status, limit=limit)
 
     @app.get("/api/jobs/{job_id}", response_model=Job)
     def get_job(job_id: str):
-        with job_lock:
-            job = jobs.get(job_id)
+        job = job_store.get(job_id)
         if job is None:
             raise HTTPException(404, "job not found")
         return job

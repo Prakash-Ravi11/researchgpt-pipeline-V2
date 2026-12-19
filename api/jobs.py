@@ -1,0 +1,219 @@
+"""Persistent job queue backed by SQLite, with one in-process worker thread.
+
+Jobs survive restarts. QUEUED jobs are kept and resumed. A job that was
+RUNNING when the process stopped is marked FAILED with
+``interrupted_by_restart`` instead of being re-run automatically, because
+model runs are expensive and an interrupted run must stay visible.
+
+One API process should own a job database at a time. Opening the store marks
+every RUNNING job as interrupted, so a second process sharing the same file
+would fail the first process's running job.
+"""
+from __future__ import annotations
+
+import sqlite3
+import threading
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable, Iterator
+
+from shared.schemas import ExtractedPaper, Job
+
+ACTIVE = ("QUEUED", "RUNNING")
+INTERRUPTED = "interrupted_by_restart"
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS jobs (
+    job_id       TEXT PRIMARY KEY,
+    project_id   TEXT NOT NULL,
+    status       TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    started_at   TEXT,
+    finished_at  TEXT,
+    request_json TEXT NOT NULL,
+    document     BLOB,
+    result_json  TEXT,
+    error        TEXT
+);
+CREATE INDEX IF NOT EXISTS jobs_status_created ON jobs (status, created_at);
+CREATE INDEX IF NOT EXISTS jobs_project_created ON jobs (project_id, created_at);
+"""
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class QueueFull(Exception):
+    """Raised when the number of QUEUED and RUNNING jobs reaches the limit."""
+
+
+class JobStore:
+    """SQLite job table. Opens a short-lived connection per operation, so it is
+    safe to use from the request threads and the worker thread together."""
+
+    def __init__(self, path: str | Path, *, max_active: int = 100):
+        self.path = Path(path)
+        self.max_active = max_active
+        self._ready = False
+        self._init_lock = threading.Lock()
+
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        self._ensure_ready()
+        conn = sqlite3.connect(self.path, timeout=30, isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    def _ensure_ready(self) -> None:
+        if self._ready:
+            return
+        with self._init_lock:
+            if self._ready:
+                return
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            conn = sqlite3.connect(self.path, timeout=30, isolation_level=None)
+            try:
+                conn.execute("PRAGMA journal_mode=WAL")
+                conn.executescript(SCHEMA)
+                # Recovery: work that was running in a previous process cannot
+                # be resumed mid-run. Record it as an explicit failure.
+                conn.execute(
+                    "UPDATE jobs SET status='FAILED', error=?, finished_at=?, document=NULL "
+                    "WHERE status='RUNNING'", (INTERRUPTED, _now()))
+            finally:
+                conn.close()
+            self._ready = True
+
+    def enqueue(self, job: Job, request_json: str, document: bytes | None) -> Job:
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                active = conn.execute(
+                    "SELECT COUNT(*) FROM jobs WHERE status IN (?, ?)", ACTIVE).fetchone()[0]
+                if active >= self.max_active:
+                    raise QueueFull()
+                conn.execute(
+                    "INSERT INTO jobs (job_id, project_id, status, created_at, request_json, document) "
+                    "VALUES (?, ?, 'QUEUED', ?, ?, ?)",
+                    (job.job_id, job.project_id, job.created_at.isoformat(), request_json, document))
+                conn.execute("COMMIT")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+        return job
+
+    def claim_next(self) -> tuple[str, str, bytes | None] | None:
+        """Atomically move the oldest QUEUED job to RUNNING and return its input."""
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                row = conn.execute(
+                    "SELECT job_id, request_json, document FROM jobs WHERE status='QUEUED' "
+                    "ORDER BY created_at, rowid LIMIT 1").fetchone()
+                if row is not None:
+                    conn.execute("UPDATE jobs SET status='RUNNING', started_at=? WHERE job_id=?",
+                                 (_now(), row["job_id"]))
+                conn.execute("COMMIT")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+        return None if row is None else (row["job_id"], row["request_json"], row["document"])
+
+    def finish(self, job_id: str, status: str, *, result: ExtractedPaper | None = None,
+               error: str | None = None) -> None:
+        # The uploaded document is only needed to run the job; drop it once done.
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE jobs SET status=?, result_json=?, error=?, finished_at=?, document=NULL "
+                "WHERE job_id=?",
+                (status, result.model_dump_json() if result is not None else None, error, _now(), job_id))
+
+    def get(self, job_id: str) -> Job | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT job_id, project_id, status, created_at, result_json, error FROM jobs "
+                "WHERE job_id=?", (job_id,)).fetchone()
+        return None if row is None else self._job(row)
+
+    def list(self, *, project_id: str | None = None, status: str | None = None,
+             limit: int = 50) -> list[Job]:
+        """Newest first, without result bodies; fetch one job for its result."""
+        clauses, params = [], []
+        if project_id is not None:
+            clauses.append("project_id=?")
+            params.append(project_id)
+        if status is not None:
+            clauses.append("status=?")
+            params.append(status)
+        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT job_id, project_id, status, created_at, NULL AS result_json, error FROM jobs "
+                f"{where} ORDER BY created_at DESC, rowid DESC LIMIT ?", (*params, limit)).fetchall()
+        return [self._job(row) for row in rows]
+
+    def has_queued(self) -> bool:
+        with self._connect() as conn:
+            return conn.execute("SELECT 1 FROM jobs WHERE status='QUEUED' LIMIT 1").fetchone() is not None
+
+    @staticmethod
+    def _job(row: sqlite3.Row) -> Job:
+        result = ExtractedPaper.model_validate_json(row["result_json"]) if row["result_json"] else None
+        return Job(job_id=row["job_id"], project_id=row["project_id"], status=row["status"],
+                   created_at=datetime.fromisoformat(row["created_at"]), result=result, error=row["error"])
+
+
+class JobWorker:
+    """Single background thread that runs queued jobs one at a time.
+
+    ``run`` receives the stored request JSON and document bytes and returns
+    ``(status, result, error)``. Exceptions it raises become FAILED jobs."""
+
+    def __init__(self, store: JobStore,
+                 run: Callable[[str, bytes | None], tuple[str, ExtractedPaper | None, str | None]],
+                 *, idle_wait: float = 1.0):
+        self.store = store
+        self.run = run
+        self.idle_wait = idle_wait
+        self._wake = threading.Event()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._lock = threading.Lock()
+
+    def start(self) -> None:
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                return
+            self._stop.clear()
+            self._thread = threading.Thread(target=self._loop, name="rgpt-job-worker", daemon=True)
+            self._thread.start()
+
+    def notify(self) -> None:
+        self.start()
+        self._wake.set()
+
+    def stop(self, timeout: float = 5.0) -> None:
+        self._stop.set()
+        self._wake.set()
+        thread = self._thread
+        if thread is not None:
+            thread.join(timeout)
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            claimed = self.store.claim_next()
+            if claimed is None:
+                self._wake.wait(self.idle_wait)
+                self._wake.clear()
+                continue
+            job_id, request_json, document = claimed
+            try:
+                status, result, error = self.run(request_json, document)
+            except Exception as exc:  # recorded on the job, never raised out of the worker
+                status, result, error = "FAILED", None, type(exc).__name__
+            self.store.finish(job_id, status, result=result, error=error)

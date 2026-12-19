@@ -69,6 +69,63 @@ Merge note: `feat/job-queue-db` also changes the `create_app` signature
 Next action: once the user's `frontend/` lands, add a CI job (`npm ci`, type
 check, `vite build`). Optionally scaffold a minimal app and generated API
 types if the user asks.
+### Persistent SQLite job queue - 2026-12-18
+
+Branch `feat/job-queue-db`, created from `rest-of-the-implementations` at
+`915bf13`. API jobs were previously held in an in-memory dict. They were lost
+on restart, and the oldest finished job was evicted once 100 had been
+created. They are now stored in SQLite at `RGPT_JOB_DB`, default
+`data/jobs.sqlite3`, which Git ignores. The new `api/jobs.py` provides
+`JobStore` and `JobWorker`:
+
+- The store opens one short-lived connection per operation, in WAL mode.
+- The worker is a single thread that claims the oldest QUEUED job inside a
+  `BEGIN IMMEDIATE` transaction.
+- Execution still holds the existing lock, so model and index work stays
+  serialized.
+- Uploaded document bytes are stored once, outside the request JSON, and
+  dropped when the job finishes.
+- QUEUED jobs resume after a restart. RUNNING jobs found when the store opens
+  become FAILED with `interrupted_by_restart` and are not re-run.
+- More than 100 QUEUED or RUNNING jobs still returns HTTP 429.
+- Added `GET /api/jobs`, newest first, filtered by `project_id` and `status`,
+  with `limit` from 1 to 200, and without result bodies.
+- `/health` reports `job_storage: sqlite`.
+
+The `Job` schema, existing routes and job status mapping are unchanged.
+`ABSTAINED` results are still reported as job status `PARTIAL`. One API
+process should own a job database.
+
+The two existing API tests used TestClient behaviour in which background tasks
+had finished by the time `POST` returned. They now poll until the job finishes
+and use a temporary job database. The new `tests/test_jobs.py` adds 7
+integration tests. They use the synthetic fixture document, TinyEncoder and
+QuotedFixtureLLM doubles with a real Chroma index. They cover a result
+surviving restart, a queued job resuming, a running job becoming
+interrupted and never re-run, the document being stored once and then dropped,
+the 429 limit and its release, store-level rejection, and list filtering and
+ordering.
+
+Validation used the Python 3.11.6 CPU environment in
+`outputs/restructure-validation/venv`. The focused API, contract and job tests
+passed 14. The full offline suite passed 197 tests in 26.69 s, with zero
+failures, errors or skips and the existing Starlette/AnyIO warning.
+
+A live restart check ran real uvicorn processes from a scratch directory, with
+`RGPT_JOB_DB` under `outputs/job-queue-validation/live/` and Ollama pointed at
+an unreachable port. The first server took 202 QUEUED, ran the job and
+finished it. The job was `PARTIAL`, because the pipeline returned `ABSTAINED`
+with `NO_ACCESSIBLE_FULL_TEXT` before any model call. After the server was
+stopped, a fresh server returned the same job and result from
+`/api/jobs/{id}` and listed it under its project. Follow-up fix: three existing tests create apps without `job_db`. Through
+the startup hook they wrote `data/jobs.sqlite3` into the working tree. An
+autouse fixture in `tests/conftest.py` now points `RGPT_JOB_DB` at a
+per-test temporary file. It sets the variable directly, not through
+monkeypatch, so the JUnit mock classification is unchanged. Rerunning the
+full suite passed 197 tests, created no `data/` directory, and every test
+kept the same `mocks_or_doubles` label. No model run, push, merge
+or PR. Next action: item 4, hybrid retriever and features integration for the
+product API.
 
 ### Checkpoint isolation and clean test reproduction - 2026-12-09
 

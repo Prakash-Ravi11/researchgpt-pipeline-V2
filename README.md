@@ -31,7 +31,7 @@ BGE-M3 uses `BAAI/bge-m3` revision `5617a9f61b028005a4858fdac845db406aefb181`, m
 
 - `POST /api/papers/discover`: query, limit, start_year, end_year; audited Semantic Scholar discovery. S2 may rate-limit; optional `S2_API_KEY` is read from the environment.
 - `POST /api/papers/process`: project_id, paper, retrieval (`five_query` default or `hybrid`), context_mode (`current` default or `revised`). Omit document fields for fallback acquisition, or provide document_base64 plus representation (`pdf` or `jats_xml`). Uploads must pass identity and content checks.
-- `POST /api/jobs`: same request, returns job_id with HTTP 202. `GET /api/jobs/{job_id}` polls status/result/error. Jobs are bounded and process-local, lost on restart. One worker process serializes model/index work.
+- `POST /api/jobs`: same request, returns job_id with HTTP 202. `GET /api/jobs/{job_id}` polls status/result/error. `GET /api/jobs` lists jobs newest first, filtered by `project_id` and `status`, with `limit` from 1 to 200 (default 50). The list omits results, so fetch a single job to get its result. Jobs are stored in SQLite at `RGPT_JOB_DB` (default `data/jobs.sqlite3`) and survive restarts. QUEUED jobs resume after a restart. A job that was RUNNING when the server stopped becomes FAILED with error `interrupted_by_restart` and is not re-run automatically. One worker thread runs jobs one at a time, so model and index work stays serialized. At most 100 jobs can be QUEUED or RUNNING at once; more requests get HTTP 429. Run one API process per job database.
 
 Example acquisition request body:
 

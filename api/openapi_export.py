@@ -12,8 +12,11 @@ from pathlib import Path
 
 
 def schema() -> dict:
+    import tempfile
     from api.main import create_app
-    return create_app(cors_origins=[]).openapi()
+    # A throwaway job database, so exporting never creates data/jobs.sqlite3.
+    with tempfile.TemporaryDirectory() as tmp:
+        return create_app(cors_origins=[], job_db=Path(tmp) / "jobs.sqlite3").openapi()
 
 
 def render() -> str:

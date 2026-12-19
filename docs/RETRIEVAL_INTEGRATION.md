@@ -61,8 +61,11 @@ expand EN-DE/EN-FR aliases silently. All supporting refs must remain navigable.
 
 For progress, POST /api/jobs and poll /api/jobs/{id}; QUEUED/RUNNING are coarse
 process states, not invented per-stage completion percentages. Terminal results
-contain stage timings/status/errors. Jobs remain in-memory; authentication,
-durability, deployment and actual frontend migration are teammate work.
+contain stage timings/status/errors. Jobs persist in SQLite and survive
+restarts. QUEUED jobs resume. A job interrupted while RUNNING becomes FAILED
+with error `interrupted_by_restart`. GET /api/jobs lists jobs by project_id or
+status, without results. Authentication, deployment and the actual frontend
+migration remain teammate work.
 The executed fixture tests demonstrate verified multi-span results, wrong
 source/version rejection and compatible API serialization. Real API results
 are separately recorded in ACCURACY_REPORT.md; no frontend integration claimed.
