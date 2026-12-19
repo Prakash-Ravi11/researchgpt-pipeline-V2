@@ -21,6 +21,16 @@ from typing import Callable, Iterator
 
 from shared.schemas import ExtractedPaper, Job
 
+# Columns added after the first release; older databases gain them on open.
+_ADDED_COLUMNS = {"stage": "TEXT", "stage_at": "TEXT"}
+_JOB_COLUMNS = "job_id, project_id, status, created_at, started_at, stage, stage_at, error"
+_current = threading.local()
+
+
+def current_job_id() -> str | None:
+    """The job the calling worker thread is running, if any."""
+    return getattr(_current, "job_id", None)
+
 ACTIVE = ("QUEUED", "RUNNING")
 INTERRUPTED = "interrupted_by_restart"
 
@@ -35,7 +45,9 @@ CREATE TABLE IF NOT EXISTS jobs (
     request_json TEXT NOT NULL,
     document     BLOB,
     result_json  TEXT,
-    error        TEXT
+    error        TEXT,
+    stage        TEXT,
+    stage_at     TEXT
 );
 CREATE INDEX IF NOT EXISTS jobs_status_created ON jobs (status, created_at);
 CREATE INDEX IF NOT EXISTS jobs_project_created ON jobs (project_id, created_at);
@@ -88,6 +100,10 @@ class JobStore:
             try:
                 conn.execute("PRAGMA journal_mode=WAL")
                 conn.executescript(SCHEMA)
+                existing = {row[1] for row in conn.execute("PRAGMA table_info(jobs)")}
+                for column, kind in _ADDED_COLUMNS.items():
+                    if column not in existing:
+                        conn.execute(f"ALTER TABLE jobs ADD COLUMN {column} {kind}")
                 # Recovery: work that was running in a previous process cannot
                 # be resumed mid-run. Record it as an explicit failure.
                 conn.execute(
@@ -124,8 +140,9 @@ class JobStore:
                     "SELECT job_id, request_json, document FROM jobs WHERE status='QUEUED' "
                     "ORDER BY created_at, rowid LIMIT 1").fetchone()
                 if row is not None:
-                    conn.execute("UPDATE jobs SET status='RUNNING', started_at=? WHERE job_id=?",
-                                 (_now(), row["job_id"]))
+                    now = _now()
+                    conn.execute("UPDATE jobs SET status='RUNNING', started_at=?, stage='starting', stage_at=? "
+                                 "WHERE job_id=?", (now, now, row["job_id"]))
                 conn.execute("COMMIT")
             except BaseException:
                 conn.execute("ROLLBACK")
@@ -141,11 +158,16 @@ class JobStore:
                 "WHERE job_id=?",
                 (status, result.model_dump_json() if result is not None else None, error, _now(), job_id))
 
+    def set_stage(self, job_id: str, stage: str) -> None:
+        """Record the pipeline step a running job has reached."""
+        with self._connect() as conn:
+            conn.execute("UPDATE jobs SET stage=?, stage_at=? WHERE job_id=? AND status='RUNNING'",
+                         (stage, _now(), job_id))
+
     def get(self, job_id: str) -> Job | None:
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT job_id, project_id, status, created_at, result_json, error FROM jobs "
-                "WHERE job_id=?", (job_id,)).fetchone()
+                f"SELECT {_JOB_COLUMNS}, result_json FROM jobs WHERE job_id=?", (job_id,)).fetchone()
         return None if row is None else self._job(row)
 
     def list(self, *, project_id: str | None = None, status: str | None = None,
@@ -161,7 +183,7 @@ class JobStore:
         where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT job_id, project_id, status, created_at, NULL AS result_json, error FROM jobs "
+                f"SELECT {_JOB_COLUMNS}, NULL AS result_json FROM jobs "
                 f"{where} ORDER BY created_at DESC, rowid DESC LIMIT ?", (*params, limit)).fetchall()
         return [self._job(row) for row in rows]
 
@@ -181,8 +203,8 @@ class JobStore:
         """Request and result for each of a project's jobs, oldest first."""
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT job_id, status, created_at, request_json, result_json, error FROM jobs "
-                "WHERE project_id=? ORDER BY created_at, rowid LIMIT ?", (project_id, limit)).fetchall()
+                "SELECT job_id, status, created_at, started_at, stage, stage_at, request_json, result_json, "
+                "error FROM jobs WHERE project_id=? ORDER BY created_at, rowid LIMIT ?", (project_id, limit)).fetchall()
         return [dict(row) for row in rows]
 
     def record_search(self, project_id: str, query: str, params: dict) -> None:
@@ -205,8 +227,10 @@ class JobStore:
     @staticmethod
     def _job(row: sqlite3.Row) -> Job:
         result = ExtractedPaper.model_validate_json(row["result_json"]) if row["result_json"] else None
+        when = lambda value: datetime.fromisoformat(value) if value else None
         return Job(job_id=row["job_id"], project_id=row["project_id"], status=row["status"],
-                   created_at=datetime.fromisoformat(row["created_at"]), result=result, error=row["error"])
+                   created_at=datetime.fromisoformat(row["created_at"]), result=result, error=row["error"],
+                   started_at=when(row["started_at"]), stage=row["stage"], stage_at=when(row["stage_at"]))
 
 
 class JobWorker:
@@ -253,8 +277,11 @@ class JobWorker:
                 self._wake.clear()
                 continue
             job_id, request_json, document = claimed
+            _current.job_id = job_id
             try:
                 status, result, error = self.run(request_json, document)
             except Exception as exc:  # recorded on the job, never raised out of the worker
                 status, result, error = "FAILED", None, type(exc).__name__
+            finally:
+                _current.job_id = None
             self.store.finish(job_id, status, result=result, error=error)

@@ -453,6 +453,12 @@ export interface components {
             /** Project Id */
             project_id: string;
             result?: components["schemas"]["ExtractedPaper"] | null;
+            /** Stage */
+            stage?: string | null;
+            /** Stage At */
+            stage_at?: string | null;
+            /** Started At */
+            started_at?: string | null;
             /**
              * Status
              * @default QUEUED
@@ -650,6 +656,12 @@ export interface components {
             job_error?: string | null;
             /** Job Id */
             job_id: string;
+            /** Job Stage */
+            job_stage?: string | null;
+            /** Job Stage At */
+            job_stage_at?: string | null;
+            /** Job Started At */
+            job_started_at?: string | null;
             /** Job Status */
             job_status: string;
             paper: components["schemas"]["Paper"];

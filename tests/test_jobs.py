@@ -143,3 +143,65 @@ def test_list_jobs_filters_newest_first_without_results(tmp_path):
         assert len(client.get("/api/jobs", params={"limit": 2}).json()) == 2
         assert client.get("/api/jobs", params={"status": "QUEUED"}).json() == []
         assert client.get("/api/jobs", params={"status": "DONE"}).status_code == 422
+
+
+def test_running_job_records_each_pipeline_step(tmp_path):
+    from pipeline.service import PIPELINE_STEPS
+    db = tmp_path / "jobs.sqlite3"
+    seen_during_extraction = []
+    base_factory = fixture_factory(tmp_path)
+
+    class WatchingLLM(QuotedFixtureLLM):
+        def complete(self, *args, **kwargs):
+            # Read the row directly: opening a second JobStore would apply
+            # restart recovery and mark this running job interrupted.
+            with sqlite3.connect(db) as conn:
+                seen_during_extraction.append(conn.execute("SELECT stage FROM jobs").fetchone()[0])
+            return super().complete(*args, **kwargs)
+
+    def factory(req):
+        pipeline = base_factory(req)
+        pipeline.llm = WatchingLLM()
+        return pipeline
+
+    with TestClient(create_app(factory, job_db=db)) as client:
+        job_id = client.post("/api/jobs", json=REQ).json()["job_id"]
+        job = wait_for_job(client, job_id)
+        assert job["status"] == "PARTIAL"
+        assert seen_during_extraction == ["extraction"]          # visible while the LLM runs
+        assert job["stage"] == PIPELINE_STEPS[-1] and job["started_at"] and job["stage_at"]
+        row = client.get("/api/projects/fixture/review").json()["papers"][0]
+        assert row["job_stage"] == "verification" and row["job_started_at"]
+
+
+def test_pipeline_reports_steps_in_order_and_ignores_reporter_errors(tmp_path):
+    from pipeline.service import PIPELINE_STEPS
+    pipeline = fixture_factory(tmp_path)(type("Req", (), {"project_id": "fixture"})())
+    steps = []
+    pipeline.on_stage = steps.append
+    from shared.schemas import Paper
+    assert pipeline.run(Paper(paper_id="SYN")).status == "PARTIAL"
+    assert steps == list(PIPELINE_STEPS)
+
+    def broken(stage):
+        raise RuntimeError("progress store unavailable")
+    pipeline.on_stage = broken
+    assert pipeline.run(Paper(paper_id="SYN")).status == "PARTIAL"
+
+
+def test_store_adds_step_columns_to_an_existing_database(tmp_path):
+    db = tmp_path / "old.sqlite3"
+    with sqlite3.connect(db) as conn:   # the schema before step tracking
+        conn.execute("CREATE TABLE jobs (job_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, status TEXT NOT NULL, "
+                     "created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT, request_json TEXT NOT NULL, "
+                     "document BLOB, result_json TEXT, error TEXT)")
+        conn.execute("INSERT INTO jobs (job_id, project_id, status, created_at, request_json) VALUES "
+                     "('old', 'p', 'QUEUED', '2026-12-01T00:00:00+00:00', '{}')")
+    store = JobStore(db)
+    assert store.get("old").stage is None
+    assert store.claim_next()[0] == "old" and store.get("old").stage == "starting"
+    store.set_stage("old", "parsing")
+    assert store.get("old").stage == "parsing"
+    store.finish("old", "COMPLETE")
+    store.set_stage("old", "extraction")                # finished jobs keep their last step
+    assert store.get("old").stage == "parsing"

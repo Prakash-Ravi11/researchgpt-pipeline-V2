@@ -12,6 +12,10 @@ from pipeline.parsing.documents import process
 from pipeline.retrieval.retrievers import FiveQueryRetriever, HybridRetriever, TableAwareRetriever, scored_records
 
 
+# Steps run() reports, in order, through the optional on_stage callback.
+PIPELINE_STEPS = ("acquisition", "parsing", "indexing", "retrieval", "context", "extraction", "verification")
+
+
 class EvidencePipeline:
     def __init__(self, source, index, llm, *, retrieval: str = "five_query", context_mode: str = "current",
                  max_words: int = 2500, context_builder=None, representation_profile: str = "baseline",
@@ -21,6 +25,7 @@ class EvidencePipeline:
         if context_mode != "current" and context_builder is None and context_mode!="relationship_v1":
             raise ValueError("context configuration unavailable")
         self.source, self.index, self.llm = source, index, llm
+        self.on_stage = None  # optional callable(step); progress reporting only
         self.retriever = {"five_query": FiveQueryRetriever, "hybrid": HybridRetriever,
                           "table_aware_v1": TableAwareRetriever}[retrieval](index)
         self.context_builder = context_builder or (lambda cs: current_context(cs, max_words))
@@ -39,6 +44,13 @@ class EvidencePipeline:
         if hasattr(llm, "fields"):
             llm.fields = self.fields
 
+    def _report(self, stage: str) -> None:
+        if self.on_stage is not None:
+            try:
+                self.on_stage(stage)
+            except Exception:  # progress reporting must never fail a run
+                pass
+
     def run(self, paper: Paper, document: AcquiredDocument | None = None) -> ExtractedPaper:
         trace = {"retrieval": self.retrieval, "context_mode": self.context_mode, "stage_ms": {},
                  "representation_profile": self.representation_profile,
@@ -56,6 +68,7 @@ class EvidencePipeline:
                     trace["embedding_release"] = release()
                 encoder_released = True
         try:
+            self._report(stage)
             t = time.perf_counter()
             requested_id = paper.paper_id
             document = document or self.source.acquire(paper)
@@ -70,6 +83,7 @@ class EvidencePipeline:
                 return ExtractedPaper(paper_id=paper.paper_id, acquisition_status=paper.acquisition_status,
                     status="ACQUISITION_FAILED", trace=trace, errors=[{"stage": stage, "code": "document_not_validated"}])
             stage, t = "parsing", time.perf_counter()
+            self._report(stage)
             doc, chunks = process(document, self.representation_profile)
             bundles=[EvidenceBundle.model_validate(b) for b in doc.get("evidence_bundles",[])]
             trace["stage_ms"][stage] = (time.perf_counter() - t) * 1000
@@ -79,9 +93,11 @@ class EvidencePipeline:
                 return ExtractedPaper(paper_id=paper.paper_id, acquisition_status=paper.acquisition_status,
                     status="ABSTAINED", fields={f: [FieldValue(field=f, abstain_reason="no_accessible_text")] for f in self.fields}, trace=trace)
             stage, t = "indexing", time.perf_counter()
+            self._report(stage)
             self.index.replace_paper(paper.paper_id, chunks)
             trace["stage_ms"][stage] = (time.perf_counter() - t) * 1000
             stage, t = "retrieval", time.perf_counter()
+            self._report(stage)
             retrieved = self.retriever.retrieve(paper.paper_id, chunks)
             trace["retrieval_queries"] = list(getattr(self.index, "query_trace", []))[-5:]
             trace["retrieval_expansion"] = getattr(self.retriever, "expansion_trace", [])
@@ -90,6 +106,7 @@ class EvidencePipeline:
                                           "source_ref": r.chunk.reference().model_dump()} for r in records]
             trace["stage_ms"][stage] = (time.perf_counter() - t) * 1000
             stage, t = "context", time.perf_counter()
+            self._report(stage)
             if self.extraction_mode=="selection_v1":
                 from pipeline.extraction.selection import relationship_context
                 context=relationship_context(retrieved,bundles)
@@ -104,6 +121,7 @@ class EvidencePipeline:
                 return ExtractedPaper(paper_id=paper.paper_id, acquisition_status=paper.acquisition_status, status="ABSTAINED",
                     fields={f: [FieldValue(field=f, abstain_reason="no_evidence_within_context_budget")] for f in self.fields}, trace=trace)
             stage, t = "extraction", time.perf_counter()
+            self._report(stage)
             if self.extraction_mode=="selection_v1":
                 from pipeline.extraction.selection import SYSTEM as selection_system
             else:
@@ -115,6 +133,7 @@ class EvidencePipeline:
             if not any(key in parsed for key in self.fields) or any(not isinstance(parsed.get(k, []), list) for k in self.fields):
                 raise ValueError("extraction response does not follow field-array schema")
             stage, t = "verification", time.perf_counter()
+            self._report(stage)
             fields = {}
             for name in self.fields:
                 candidates = parsed.get(name, [])

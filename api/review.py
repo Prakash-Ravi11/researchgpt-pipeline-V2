@@ -66,6 +66,9 @@ class ReviewPaper(BaseModel):
     ref: int
     job_id: str
     job_status: str
+    job_stage: str | None = None          # pipeline step while RUNNING
+    job_started_at: datetime | None = None
+    job_stage_at: datetime | None = None
     job_error: str | None = None
     created_at: datetime
     paper: Paper
@@ -92,6 +95,10 @@ class Review(BaseModel):
     superseded_jobs: int
 
 
+def _when(value: str | None) -> datetime | None:
+    return datetime.fromisoformat(value) if value else None
+
+
 def build_review(project_id: str, records: list[dict], topic: str | None = None) -> Review:
     """One row per paper: the newest job for each paper ID wins."""
     latest: dict[str, tuple[dict, dict]] = {}
@@ -112,6 +119,8 @@ def build_review(project_id: str, records: list[dict], topic: str | None = None)
         selection = extra.get("selection") if isinstance(extra.get("selection"), dict) else {}
         papers.append(ReviewPaper(
             ref=ref, job_id=record["job_id"], job_status=record["status"], job_error=record["error"],
+            job_stage=record.get("stage"), job_started_at=_when(record.get("started_at")),
+            job_stage_at=_when(record.get("stage_at")),
             created_at=datetime.fromisoformat(record["created_at"]), paper=paper,
             doi=paper.externalIds.get("DOI"), citation_count=count if isinstance(count, int) else None,
             citation=citation(paper), relevance_score=selection.get("relevance_score"),
@@ -204,6 +213,8 @@ def location(value: FieldValue) -> str:
 
 
 def _status_line(p: ReviewPaper) -> str:
+    if p.job_status == "RUNNING" and p.job_stage:
+        return f"running ({p.job_stage})"
     if p.job_status in ("QUEUED", "RUNNING"):
         return p.job_status.lower()
     if p.job_status == "FAILED":

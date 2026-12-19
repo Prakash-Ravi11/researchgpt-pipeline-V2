@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CELL_TEXT, columnValues, reviewDownloadUrl, type Review, type ReviewColumn, type ReviewPaper } from './api/client'
+import { CELL_TEXT, columnValues, reviewDownloadUrl, stepLabel, type Review, type ReviewColumn, type ReviewPaper } from './api/client'
 import { EvidencePanel } from './EvidencePanel'
 
 export function ReviewTable({ review }: { review: Review }) {
@@ -28,7 +28,7 @@ export function ReviewTable({ review }: { review: Review }) {
               <tr key={p.job_id}>
                 <th className="sticky" scope="row">
                   [{p.ref}] {p.paper.title || p.paper.paper_id}
-                  <div className="muted">{p.job_status.toLowerCase()}</div>
+                  <div className="muted">{stepLabel(p) ?? p.job_status.toLowerCase()}</div>
                 </th>
                 {review.columns.map(c => c.key === 'journal'
                   ? <td key={c.key}><JournalCell paper={p} /></td>

@@ -26,7 +26,7 @@ from shared.schemas import ExtractedPaper, Job, Paper
 from pipeline.inference.packages import TrustedInputStore,PackageError,unpack_result,import_result
 from api.review import Review, ProjectSummary, build_review, download_name, render_docx, render_markdown
 from api.discovery import SELECTION_METHOD, BasePaperFinder, describe_discovery_error
-from api.jobs import JobStore, JobWorker, QueueFull
+from api.jobs import JobStore, JobWorker, QueueFull, current_job_id
 
 
 class ProcessRequest(BaseModel):
@@ -205,7 +205,7 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
             return data
         return None
 
-    def execute(req, data):
+    def execute(req, data, on_stage=None):
         with execution_lock:
             document = from_bytes(req.paper, data, req.representation) if data is not None else None
             if document is not None and document.paper.acquisition_status == "FAILED":
@@ -215,6 +215,11 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
                 pipeline = pipeline_factory(req)
             except Exception as exc:
                 raise HTTPException(503, {"stage": "configuration", "code": type(exc).__name__}) from exc
+            if on_stage is not None:
+                try:
+                    pipeline.on_stage = on_stage
+                except AttributeError:  # a pipeline without progress reporting
+                    pass
             return pipeline.run(req.paper, document)
 
     @app.post("/api/papers/process", response_model=ExtractedPaper)
@@ -223,7 +228,8 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
 
     def work(request_json, data):
         req = ProcessRequest.model_validate_json(request_json)
-        result = execute(req, data)
+        job_id = current_job_id()
+        result = execute(req, data, (lambda stage: job_store.set_stage(job_id, stage)) if job_id else None)
         status = "FAILED" if result.status.endswith("FAILED") else (
             "COMPLETE" if result.status == "COMPLETE" else "PARTIAL")
         return status, result, None

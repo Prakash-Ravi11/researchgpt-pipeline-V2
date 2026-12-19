@@ -1,4 +1,4 @@
-import type { Review } from './api/client'
+import { stepLabel, type Review } from './api/client'
 
 const STATES = ['QUEUED', 'RUNNING', 'COMPLETE', 'PARTIAL', 'FAILED'] as const
 
@@ -26,7 +26,10 @@ export function ProgressPanel({ review }: { review: Review }) {
               <td>[{p.ref}]</td>
               <td>{p.paper.title || p.paper.paper_id}</td>
               <td>{p.retrieval}</td>
-              <td><span className={`chip chip-${p.job_status.toLowerCase()}`}>{p.job_status.toLowerCase()}</span></td>
+              <td>
+                <span className={`chip chip-${p.job_status.toLowerCase()}`}>{p.job_status.toLowerCase()}</span>
+                {stepLabel(p) && <div className="muted step">{stepLabel(p)}</div>}
+              </td>
               <td>{p.job_error ?? (p.extraction_status ? `${p.extraction_status} · ${p.acquisition_status}` : '')}</td>
             </tr>
           ))}

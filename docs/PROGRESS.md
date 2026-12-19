@@ -1,5 +1,40 @@
 # Progress
 
+### Step label for running papers - 2026-12-19
+
+A running paper now shows which pipeline step it is on, e.g. "Step 6 of 7 ·
+Extracting with Qwen (slowest step) · 4 min", in the Progress tab and under
+the paper's title in the comparison table. Motivation: the user's first real
+10-paper CPU run showed only "running" for minutes with no sign of progress.
+
+- `EvidencePipeline.on_stage` (optional, default None) is called at each of
+  `PIPELINE_STEPS` (acquisition, parsing, indexing, retrieval, context,
+  extraction, verification). Reporter errors are swallowed; extraction
+  behaviour is unchanged.
+- The jobs table gains `stage` and `stage_at`. Existing databases get the
+  columns on open (`ALTER TABLE ADD COLUMN`); claiming a job sets `starting`;
+  `set_stage` only updates RUNNING jobs; the last step is kept afterwards.
+  `Job` adds `started_at`, `stage` and `stage_at`; review rows add
+  `job_stage`, `job_started_at` and `job_stage_at`. Markdown and Word status
+  shows "running (<step>)".
+- The worker exposes the current job id per thread (`current_job_id`) so the
+  job runner can report steps without changing the `JobWorker.run` signature.
+
+Written while the user's own 10-paper run was in progress. Their backend runs
+without `--reload`, so it keeps the old code until it is restarted. Restarting
+it marks a RUNNING job interrupted (existing recovery rule), so the user waits
+for the run to finish first.
+
+Commands (clean venv, offline env vars): `tests/test_jobs.py` 10 passed, with
+3 new tests (steps recorded through a real fixture job, steps in order and a
+failing reporter ignored, old-schema migration); full suite 3 runs, 219
+passed each (~70 s while the user's backend was busy on the same CPU).
+`openapi.json` and `schema.d.ts` regenerated; frontend build and lint clean.
+The label has not been seen on a live run yet.
+
+Next action: after the user's run finishes, restart the backend and
+`npm run dev`, and check the label on the next compare.
+
 ### OpenAlex search and the arXiv-then-OpenAlex default - 2026-12-19
 
 New compare sources: `auto` (the default), `arxiv`, `openalex`,
