@@ -1,5 +1,50 @@
 # Progress
 
+### Frontend starter app (React + TypeScript + Vite) - 2026-12-19
+
+Branch `feat/frontend-integration`. Scaffolded `frontend/` from the official
+`create-vite@9.4.1` `react-ts` template (React 19.3, Vite 8.4, TypeScript
+7.0), with the demo assets removed. The app checks API health, starts a job for
+an arXiv ID or DOI with an optional PDF and a retrieval choice, polls the job
+every 2 s until it is COMPLETE, PARTIAL or FAILED, and lists each field's
+value, status and evidence quote. API calls go through `openapi-fetch` and
+types generated from the backend contract.
+
+Contract: `python -m api.openapi_export frontend/openapi.json` writes the
+FastAPI schema with sorted keys. `tests/test_openapi_contract.py` fails while
+the committed file is stale. `npm run gen:api` generates
+`src/api/schema.d.ts` with `--default-non-nullable false`, so request fields
+that have server defaults stay optional. `openapi-typescript@7.13.0` runs via
+pinned `npx` because it peers on TypeScript 5. Development uses the Vite proxy
+(`/api` and `/health` to `VITE_BACKEND_URL`, default `127.0.0.1:8000`);
+`VITE_API_BASE_URL` serves a separately hosted build.
+
+Verification:
+- `npm install`: 0 vulnerabilities. `npm run build`: tsc passed and vite built
+  a 229.6 kB JS bundle (72.1 kB gzip). `npm run lint` (oxlint): clean.
+- Live check with real uvicorn and the Vite dev server: health through the
+  proxy returned ok and the page title is served. A POST without an identifier
+  got FastAPI's 422 detail back through the proxy, and an unknown job got 404.
+  A direct CORS preflight from `http://localhost:5173` returned 200 with that
+  origin allowed. Every source module compiled in dev (HTTP 200).
+- No real job was submitted, because that would start network acquisition and
+  the local LLM. No browser or UI interaction tests exist yet.
+- pytest: 195 passed in 30.59 s in the clean 3.11.6 venv with the offline
+  variables. The first run of the suite stalled for over 5 minutes while a
+  leftover Vite process was still running; I stopped both, and the verbose
+  rerun passed. The cause was not identified.
+- Vite binds `localhost`, which resolved to IPv6 here, so probes need
+  `localhost:5173`, not `127.0.0.1:5173`.
+
+Merge notes: after `feat/hybrid-retriever` and `feat/job-queue-db` merge,
+re-export `openapi.json`, rerun `gen:api` and add `hybrid_v2` to the
+retrieval select. The job queue's `GET /api/jobs` list can then back a job
+history view.
+
+Next action: add the frontend CI job (`npm ci`, `npm run build`, `npm run
+lint`, `gen:api` plus `git diff --exit-code`) once `ci/github-actions` is
+merged.
+
 ### Frontend integration: CORS for the React + TypeScript + Vite frontend - 2026-12-19
 
 Branch `feat/frontend-integration`, created from `rest-of-the-implementations`

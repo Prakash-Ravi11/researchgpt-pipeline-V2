@@ -1,0 +1,1164 @@
+{
+  "components": {
+    "schemas": {
+      "DiscoverRequest": {
+        "properties": {
+          "end_year": {
+            "default": 2026,
+            "maximum": 2100.0,
+            "title": "End Year",
+            "type": "integer"
+          },
+          "limit": {
+            "default": 5,
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "query": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Query",
+            "type": "string"
+          },
+          "start_year": {
+            "default": 1900,
+            "minimum": 1600.0,
+            "title": "Start Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "DiscoverRequest",
+        "type": "object"
+      },
+      "EvidenceBundle": {
+        "additionalProperties": true,
+        "properties": {
+          "bundle_id": {
+            "title": "Bundle Id",
+            "type": "string"
+          },
+          "column": {
+            "title": "Column",
+            "type": "integer"
+          },
+          "document_sha256": {
+            "title": "Document Sha256",
+            "type": "string"
+          },
+          "linkage": {
+            "enum": [
+              "native_header_geometry_v1",
+              "external_proposal"
+            ],
+            "title": "Linkage",
+            "type": "string"
+          },
+          "paper_id": {
+            "title": "Paper Id",
+            "type": "string"
+          },
+          "parser": {
+            "title": "Parser",
+            "type": "string"
+          },
+          "parser_revision": {
+            "title": "Parser Revision",
+            "type": "string"
+          },
+          "review_status": {
+            "default": "needs_human_review",
+            "enum": [
+              "needs_human_review",
+              "human_reviewed"
+            ],
+            "title": "Review Status",
+            "type": "string"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "semantic": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SemanticBinding"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "spans": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceSpan"
+            },
+            "title": "Spans",
+            "type": "array"
+          },
+          "structural_status": {
+            "enum": [
+              "SOURCE_ALIGNED",
+              "UNRESOLVED"
+            ],
+            "title": "Structural Status",
+            "type": "string"
+          },
+          "table_id": {
+            "title": "Table Id",
+            "type": "string"
+          },
+          "unresolved": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unresolved",
+            "type": "array"
+          }
+        },
+        "required": [
+          "bundle_id",
+          "paper_id",
+          "document_sha256",
+          "table_id",
+          "parser",
+          "parser_revision",
+          "linkage",
+          "structural_status",
+          "row",
+          "column",
+          "spans"
+        ],
+        "title": "EvidenceBundle",
+        "type": "object"
+      },
+      "EvidenceRelation": {
+        "additionalProperties": true,
+        "properties": {
+          "from_span_id": {
+            "title": "From Span Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "caption_benchmark",
+              "caption_condition",
+              "header_condition",
+              "header_metric",
+              "row_value",
+              "column_value",
+              "metric_unit",
+              "table_mention"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "table_id": {
+            "title": "Table Id",
+            "type": "string"
+          },
+          "to_span_id": {
+            "title": "To Span Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "from_span_id",
+          "to_span_id",
+          "table_id"
+        ],
+        "title": "EvidenceRelation",
+        "type": "object"
+      },
+      "EvidenceSpan": {
+        "additionalProperties": true,
+        "properties": {
+          "bbox": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bbox"
+          },
+          "reference": {
+            "$ref": "#/components/schemas/SourceReference"
+          },
+          "role": {
+            "enum": [
+              "caption",
+              "subject",
+              "dataset",
+              "metric",
+              "value",
+              "prose",
+              "benchmark",
+              "condition",
+              "condition_label",
+              "unit",
+              "ownership"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "span_id": {
+            "title": "Span Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "span_id",
+          "role",
+          "text",
+          "reference"
+        ],
+        "title": "EvidenceSpan",
+        "type": "object"
+      },
+      "ExtractedPaper": {
+        "additionalProperties": true,
+        "properties": {
+          "acquisition_status": {
+            "enum": [
+              "FULL_TEXT",
+              "ABSTRACT_ONLY",
+              "METADATA_ONLY",
+              "NO_ACCESSIBLE_FULL_TEXT",
+              "FAILED",
+              "BLOCKED"
+            ],
+            "title": "Acquisition Status",
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "evidence_bundles": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceBundle"
+            },
+            "title": "Evidence Bundles",
+            "type": "array"
+          },
+          "fields": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/FieldValue"
+              },
+              "type": "array"
+            },
+            "title": "Fields",
+            "type": "object"
+          },
+          "paper_id": {
+            "title": "Paper Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "COMPLETE",
+              "PARTIAL",
+              "ABSTAINED",
+              "EXTRACTION_FAILED",
+              "ACQUISITION_FAILED",
+              "PARSING_FAILED",
+              "INDEXING_FAILED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "trace": {
+            "additionalProperties": true,
+            "title": "Trace",
+            "type": "object"
+          }
+        },
+        "required": [
+          "paper_id",
+          "acquisition_status",
+          "status"
+        ],
+        "title": "ExtractedPaper",
+        "type": "object"
+      },
+      "FieldValue": {
+        "additionalProperties": true,
+        "properties": {
+          "abstain_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abstain Reason"
+          },
+          "confidence": {
+            "default": 0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "evidence_span": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence Span"
+          },
+          "evidence_status": {
+            "default": "MISSING",
+            "enum": [
+              "EXPLICIT",
+              "MISSING",
+              "INFERRED",
+              "UNSUPPORTED"
+            ],
+            "title": "Evidence Status",
+            "type": "string"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "final": {
+            "default": "ABSTAINED",
+            "enum": [
+              "RETURNED",
+              "ABSTAINED"
+            ],
+            "title": "Final",
+            "type": "string"
+          },
+          "provenance_valid": {
+            "default": false,
+            "title": "Provenance Valid",
+            "type": "boolean"
+          },
+          "source_refs": {
+            "items": {
+              "$ref": "#/components/schemas/SourceReference"
+            },
+            "title": "Source Refs",
+            "type": "array"
+          },
+          "status": {
+            "default": "MISSING",
+            "enum": [
+              "VERIFIED",
+              "ABSTAINED",
+              "AMBIGUOUS",
+              "FAILED",
+              "MISSING"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "verification_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "VERIFIED",
+                  "WITHHELD",
+                  "FAILED",
+                  "AMBIGUOUS",
+                  "UNAVAILABLE"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification State"
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "title": "FieldValue",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "InferenceImportRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "package_id": {
+            "pattern": "^rgpt_[a-f0-9]{24}$",
+            "title": "Package Id",
+            "type": "string"
+          },
+          "project_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Project Id",
+            "type": "string"
+          },
+          "result_archive_base64": {
+            "maxLength": 10666672,
+            "title": "Result Archive Base64",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "package_id",
+          "result_archive_base64"
+        ],
+        "title": "InferenceImportRequest",
+        "type": "object"
+      },
+      "Job": {
+        "additionalProperties": true,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExtractedPaper"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "default": "QUEUED",
+            "enum": [
+              "QUEUED",
+              "RUNNING",
+              "COMPLETE",
+              "PARTIAL",
+              "FAILED"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "project_id"
+        ],
+        "title": "Job",
+        "type": "object"
+      },
+      "Paper": {
+        "additionalProperties": true,
+        "properties": {
+          "abstract": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abstract"
+          },
+          "acquisition_status": {
+            "default": "METADATA_ONLY",
+            "enum": [
+              "FULL_TEXT",
+              "ABSTRACT_ONLY",
+              "METADATA_ONLY",
+              "NO_ACCESSIBLE_FULL_TEXT",
+              "FAILED",
+              "BLOCKED"
+            ],
+            "title": "Acquisition Status",
+            "type": "string"
+          },
+          "authors": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Authors",
+            "type": "array"
+          },
+          "content_validation": {
+            "additionalProperties": true,
+            "title": "Content Validation",
+            "type": "object"
+          },
+          "externalIds": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Externalids",
+            "type": "object"
+          },
+          "has_full_text": {
+            "default": false,
+            "title": "Has Full Text",
+            "type": "boolean"
+          },
+          "identity_validation": {
+            "additionalProperties": true,
+            "title": "Identity Validation",
+            "type": "object"
+          },
+          "paper_id": {
+            "minLength": 1,
+            "title": "Paper Id",
+            "type": "string"
+          },
+          "provenance": {
+            "additionalProperties": true,
+            "title": "Provenance",
+            "type": "object"
+          },
+          "representation_type": {
+            "default": "none",
+            "enum": [
+              "pdf",
+              "jats_xml",
+              "latex",
+              "abstract",
+              "none"
+            ],
+            "title": "Representation Type",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          },
+          "venue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Venue"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "paper_id"
+        ],
+        "title": "Paper",
+        "type": "object"
+      },
+      "ProcessRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "context_mode": {
+            "default": "current",
+            "enum": [
+              "current",
+              "revised",
+              "table_aware_v1",
+              "relationship_v1"
+            ],
+            "title": "Context Mode",
+            "type": "string"
+          },
+          "document_base64": {
+            "anyOf": [
+              {
+                "maxLength": 53333336,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Base64"
+          },
+          "extraction_mode": {
+            "default": "quotation",
+            "enum": [
+              "quotation",
+              "selection_v1"
+            ],
+            "title": "Extraction Mode",
+            "type": "string"
+          },
+          "generation_profile": {
+            "default": "default",
+            "enum": [
+              "default",
+              "bounded"
+            ],
+            "title": "Generation Profile",
+            "type": "string"
+          },
+          "paper": {
+            "$ref": "#/components/schemas/Paper"
+          },
+          "project_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Project Id",
+            "type": "string"
+          },
+          "representation": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pdf",
+                  "jats_xml"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Representation"
+          },
+          "representation_profile": {
+            "default": "baseline",
+            "enum": [
+              "baseline",
+              "table_context_v1",
+              "accuracy_v1",
+              "semantic_v1"
+            ],
+            "title": "Representation Profile",
+            "type": "string"
+          },
+          "retrieval": {
+            "default": "five_query",
+            "enum": [
+              "five_query",
+              "hybrid",
+              "table_aware_v1"
+            ],
+            "title": "Retrieval",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "paper"
+        ],
+        "title": "ProcessRequest",
+        "type": "object"
+      },
+      "SemanticBinding": {
+        "additionalProperties": true,
+        "properties": {
+          "benchmark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Benchmark"
+          },
+          "builder": {
+            "default": "caption_header_relations_v1",
+            "title": "Builder",
+            "type": "string"
+          },
+          "condition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condition"
+          },
+          "condition_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Condition Label"
+          },
+          "metric": {
+            "title": "Metric",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "relations": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceRelation"
+            },
+            "title": "Relations",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "RESOLVED",
+              "AMBIGUOUS",
+              "UNRESOLVED"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "status",
+          "metric"
+        ],
+        "title": "SemanticBinding",
+        "type": "object"
+      },
+      "SourceReference": {
+        "additionalProperties": true,
+        "properties": {
+          "block_id": {
+            "title": "Block Id",
+            "type": "string"
+          },
+          "char_end": {
+            "minimum": 0.0,
+            "title": "Char End",
+            "type": "integer"
+          },
+          "char_start": {
+            "minimum": 0.0,
+            "title": "Char Start",
+            "type": "integer"
+          },
+          "chunk_id": {
+            "title": "Chunk Id",
+            "type": "string"
+          },
+          "offset_basis": {
+            "default": "normalized_document",
+            "title": "Offset Basis",
+            "type": "string"
+          },
+          "page_or_node": {
+            "title": "Page Or Node",
+            "type": "string"
+          },
+          "paper_id": {
+            "title": "Paper Id",
+            "type": "string"
+          },
+          "representation": {
+            "enum": [
+              "pdf",
+              "jats_xml",
+              "latex",
+              "abstract",
+              "none"
+            ],
+            "title": "Representation",
+            "type": "string"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "paper_id",
+          "chunk_id",
+          "block_id",
+          "source",
+          "representation",
+          "page_or_node",
+          "char_start",
+          "char_end"
+        ],
+        "title": "SourceReference",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "ResearchGPT V2",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/health": {
+      "get": {
+        "operationId": "health_api_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/api/inference/import": {
+      "post": {
+        "operationId": "import_inference_api_inference_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InferenceImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtractedPaper"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Inference"
+      }
+    },
+    "/api/jobs": {
+      "post": {
+        "operationId": "start_job_api_jobs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProcessRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Job"
+      }
+    },
+    "/api/jobs/{job_id}": {
+      "get": {
+        "operationId": "get_job_api_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Job"
+      }
+    },
+    "/api/papers/discover": {
+      "post": {
+        "operationId": "discover_api_papers_discover_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DiscoverRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Paper"
+                  },
+                  "title": "Response Discover Api Papers Discover Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Discover"
+      }
+    },
+    "/api/papers/process": {
+      "post": {
+        "operationId": "process_paper_api_papers_process_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProcessRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtractedPaper"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Process Paper"
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Health"
+      }
+    }
+  }
+}

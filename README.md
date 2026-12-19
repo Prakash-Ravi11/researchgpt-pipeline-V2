@@ -43,7 +43,7 @@ Output uses `ExtractedPaper.fields`: original field names plus objective/future_
 
 Hosted compatible chat endpoints are supported by setting `RGPT_LLM_PROVIDER=hosted`, `RGPT_LLM_BASE_URL`, `RGPT_LLM_MODEL`, and `LLM_API_KEY`. Hosted transport is unit-tested with mocks; no paid/hosted request was executed. Other settings: `RGPT_OLLAMA_URL`, `RGPT_EMBEDDING_DEVICE` (cpu default). Secrets never belong in config commits.
 
-The frontend is a separate React + TypeScript + Vite app that calls this API over HTTP. CORS allows the Vite dev server (`http://localhost:5173` and `http://127.0.0.1:5173`) by default. Set `RGPT_CORS_ORIGINS` to a comma-separated list of exact origins to change it, or to an empty string to disable CORS. `*` is rejected. Credentials are not allowed, and only GET/POST with a `Content-Type` header are permitted. The OpenAPI schema at `/openapi.json` is the contract for generating frontend types.
+The frontend is a separate React + TypeScript + Vite app that calls this API over HTTP. CORS allows the Vite dev server (`http://localhost:5173` and `http://127.0.0.1:5173`) by default. Set `RGPT_CORS_ORIGINS` to a comma-separated list of exact origins to change it, or to an empty string to disable CORS. `*` is rejected. Credentials are not allowed, and only GET/POST with a `Content-Type` header are permitted. The OpenAPI schema at `/openapi.json` is the contract for generating frontend types. The starter app is in `frontend/`; see `frontend/README.md`.
 
 ## Verification
 
