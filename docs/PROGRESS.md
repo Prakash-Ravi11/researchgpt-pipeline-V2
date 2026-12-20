@@ -1,5 +1,37 @@
 # Progress
 
+### Reference numbers are not measurements (linebreak_hyphen_refs_v1) - 2026-12-20
+
+Finding (user screenshot, Ragas paper, Results): a verified quote "The results
+in Table 1 show that our proposed metrics are much closer aligned with the
+human judgements..." was withheld as `incomplete_scientific_tuple`. Its only
+digit is the "1" of "Table 1", so the verifier treated it as a measurement and
+required a subject/dataset/metric/value tuple.
+
+Change (opt-in, baseline unchanged): new rule set `linebreak_hyphen_refs_v1`
+= hyphen-aware quotes plus `strip_reference_numbers`, which blanks paper-part
+references (Table 1, Fig. 3b, Figure 2(a), Section 4.2.1, Eq. (5), Appendix
+A.1, section sign 3.2; plurals may list several, e.g. "Tables 1, 2 & 3") before
+deciding whether a results/metrics/key_findings claim is quantitative and
+before the extra-measurement anchor check. Real numbers still need a complete
+tuple bound to one table cell. "sec."/"tab." are not treated as references
+(units). Search and compare queues it; Re-verify defaults to it; strict_v1 and
+linebreak_hyphen_v1 behave exactly as before.
+
+Validation:
+- `scripts.evaluate` (strict default) vs committed
+  `docs/evidence/fixture_evaluation.json`: every metric and input identical;
+  only latency_ms and python_peak_allocated_bytes differ.
+- New tests: 8 reference/non-reference strings (including "Table 2 and 0.82
+  F1" keeping 0.82, "12 sec. 4x" keeping both); the Table 1 quote is withheld
+  under strict_v1 and linebreak_hyphen_v1 and returned under the new rule; a
+  claim with a real value gets the same verdict as before. Full suite 242
+  passed. Frontend build and lint clean; OpenAPI types regenerated.
+- Not run against the user's live data; Re-verify on their project applies it
+  to papers whose saved answers exist.
+
+Next action: restart backend and frontend, click "Re-verify quotes".
+
 ### Hyphen-aware quote matching (linebreak_hyphen_v1) and Re-verify - 2026-12-20
 
 Diagnosis on the user's two real CPU papers (project "dsdsd", comparison_v1,

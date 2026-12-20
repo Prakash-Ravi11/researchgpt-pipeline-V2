@@ -8,9 +8,33 @@ from src.evidence.gate import _gate_value
 from pipeline.evidence.quotes import resolve_quote
 
 
-# Quote matching rules. strict_v1 is the validated baseline; linebreak_hyphen_v1
-# also accepts PDF line-break hyphens joined or kept (see pipeline.evidence.quotes).
-QUOTE_MATCHING = {"strict_v1": "attested", "linebreak_hyphen_v1": "either"}
+# Verification rule sets: (line-break hyphen handling, ignore reference numbers).
+# strict_v1 is the validated baseline. linebreak_hyphen_v1 also accepts PDF
+# line-break hyphens joined or kept (see pipeline.evidence.quotes).
+# linebreak_hyphen_refs_v1 additionally ignores numbers that only name a part of
+# the paper ("Table 1", "Fig. 3b", "Section 4.2", "Eq. (5)") when deciding
+# whether a claim reports a measurement; real numbers still need a full tuple.
+QUOTE_MATCHING = {
+    "strict_v1": ("attested", False),
+    "linebreak_hyphen_v1": ("either", False),
+    "linebreak_hyphen_refs_v1": ("either", True),
+}
+
+_REF_NUMBER = r"\(?(?:[A-Z]\.?)?\d+(?:\.\d+)*[a-z]?\)?(?:\s?\([a-z]\))?"
+_SINGULAR = r"table|figure|fig\.|section|equation|eq\.|appendix|algorithm|alg\.|chapter"
+_PLURAL = r"tables|figures|figs\.|sections|equations|eqs\.|appendices|algorithms|chapters"
+# A plural ("Tables 1 and 2") may list several; a singular names one, optionally a
+# range ("Figure 3-5" is rare but harmless). Continuations are never swallowed
+# after a singular, so "Table 2 and 0.82" keeps 0.82 as a measurement.
+_REFERENCE_RE = re.compile(
+    rf"(?:\b(?:{_PLURAL})\s*{_REF_NUMBER}(?:\s*(?:,|and|&|-|–|to)\s*{_REF_NUMBER})*"
+    rf"|(?:\b(?:{_SINGULAR})|§)\s*{_REF_NUMBER}(?:\s*[-–]\s*{_REF_NUMBER})?)(?!\w|\.\d)",
+    re.IGNORECASE)
+
+
+def strip_reference_numbers(text: str) -> str:
+    """The claim with paper-part references ("Table 1", "Fig. 3b") blanked out."""
+    return _REFERENCE_RE.sub(" ", text)
 
 
 def _contains_number(text: str, number: str) -> bool:
@@ -19,7 +43,7 @@ def _contains_number(text: str, number: str) -> bool:
 
 def verify_candidate(field: str, candidate, paper: Paper, delivered: list[Chunk], corpus: list[Chunk],
                      quote_matching: str = "strict_v1") -> FieldValue:
-    hyphens = QUOTE_MATCHING[quote_matching]
+    hyphens, ignore_refs = QUOTE_MATCHING[quote_matching]
     value = candidate.get("value") if isinstance(candidate, dict) else str(candidate)
     item = FieldValue(field=field, value=value, status="ABSTAINED", evidence_status="UNSUPPORTED")
 
@@ -68,7 +92,8 @@ def verify_candidate(field: str, candidate, paper: Paper, delivered: list[Chunk]
     offset = source_match.start
     refs = [ref.model_copy(update={"char_start": ref.char_start + offset,
                                   "char_end": ref.char_start + offset + len(quote)})]
-    quantitative = field in ("results", "metrics", "key_findings") and bool(re.search(r"\d", value))
+    measured = strip_reference_numbers(value) if ignore_refs else value
+    quantitative = field in ("results", "metrics", "key_findings") and bool(re.search(r"\d", measured))
     if field in ("datasets", "metrics", "results") or quantitative:
         check_field = "results" if quantitative else field
         evidence = _gate_value(check_field, value, [c.model_dump() for c in corpus], [])
@@ -84,7 +109,7 @@ def verify_candidate(field: str, candidate, paper: Paper, delivered: list[Chunk]
             return reject("tuple_value_not_in_claim")
         from src.evidence.anchors import anchor_values
         # A single tuple cannot license extra measurements in the same claim.
-        anchors = anchor_values(value)
+        anchors = anchor_values(measured)
         labels = " ".join(tup[k] for k in ("subject", "dataset", "metric"))
         if anchors - anchor_values(labels) - anchor_values(tup["value"]):
             return reject("additional_measurements_require_separate_tuples")

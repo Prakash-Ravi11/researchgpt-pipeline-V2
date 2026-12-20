@@ -627,7 +627,7 @@ export interface components {
              * @default strict_v1
              * @enum {string}
              */
-            quote_matching?: "strict_v1" | "linebreak_hyphen_v1";
+            quote_matching?: "strict_v1" | "linebreak_hyphen_v1" | "linebreak_hyphen_refs_v1";
             /** Representation */
             representation?: ("pdf" | "jats_xml") | null;
             /**
@@ -686,10 +686,10 @@ export interface components {
         ReverifyRequest: {
             /**
              * Quote Matching
-             * @default linebreak_hyphen_v1
+             * @default linebreak_hyphen_refs_v1
              * @enum {string}
              */
-            quote_matching?: "strict_v1" | "linebreak_hyphen_v1";
+            quote_matching?: "strict_v1" | "linebreak_hyphen_v1" | "linebreak_hyphen_refs_v1";
             /**
              * Rerun Legacy
              * @default false

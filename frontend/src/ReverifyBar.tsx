@@ -5,8 +5,8 @@ import type { components } from './api/schema'
 type Result = components['schemas']['ReverifyResponse']
 
 /**
- * Re-checks finished papers' saved Qwen answers with hyphen-aware quote matching
- * (no model call). Papers extracted before answers were saved can be re-run.
+ * Re-checks finished papers' saved Qwen answers with hyphen-aware quote matching,
+ * ignoring "Table 1"-style reference numbers when spotting measurements (no model call). Papers extracted before answers were saved can be re-run.
  */
 export function ReverifyBar({ review, onChanged }: { review: Review; onChanged: () => void }) {
   const [busy, setBusy] = useState(false)
@@ -18,7 +18,7 @@ export function ReverifyBar({ review, onChanged }: { review: Review; onChanged: 
     try {
       const { data, error } = await api.POST('/api/projects/{project_id}/reverify', {
         params: { path: { project_id: review.project_id } },
-        body: { quote_matching: 'linebreak_hyphen_v1', rerun_legacy: rerunLegacy },
+        body: { quote_matching: 'linebreak_hyphen_refs_v1', rerun_legacy: rerunLegacy },
       })
       if (!data) { setMessage(errorMessage(error)); return }
       setResult(data)
