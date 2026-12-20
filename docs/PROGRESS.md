@@ -1,5 +1,28 @@
 # Progress
 
+### Display: join line-break hyphens for reading - 2026-12-20
+
+Live check after restart: Re-verify on "dsdsd" gave verified cells 15 -> 18,
+matching the offline replay. Remaining empty cells reviewed: Ragas features
+(quote edited by the model) and eRAG results/key_findings (legacy attribution
+treats "[20]" ending the previous sentence as hugging the claim, a false
+CITED_PAPER; the claim is also a numeric range with no scientific tuple, so it
+would still be withheld). Left unchanged: the attribution rule is part of the
+validated legacy gate.
+
+Change (frontend only): `frontend/src/readable.ts` shows a word split by a
+hyphen at a line break joined ("base-\nlines" -> "baselines") in table cells
+and the evidence drawer; the hyphen is kept when the hyphenated form appears
+elsewhere in the text or the first part is a common compound prefix
+("self-attention"). Stored quotes, offsets and verification are unchanged.
+
+Validation: 10 hand cases (joins, compounds, end-to-end, digits untouched) and
+all 14 split words in the user's 18 verified cells checked with Node 22 type
+stripping (scratch scripts, no test runner in the frontend). Build and lint
+clean. Not viewed in a browser.
+
+Next action: user refreshes the browser.
+
 ### Quote relocation (quote_relocation_v1) - 2026-12-20
 
 Finding: a second Qwen run of the Ragas paper (job 1252a7f3, about 18 min)

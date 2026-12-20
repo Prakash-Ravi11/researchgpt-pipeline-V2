@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { CELL_TEXT, columnValues, reviewDownloadUrl, stepLabel, type Review, type ReviewColumn, type ReviewPaper } from './api/client'
 import { EvidencePanel } from './EvidencePanel'
+import { readable } from './readable'
 import { ReverifyBar } from './ReverifyBar'
 
 export function ReviewTable({ review, onChanged }: { review: Review; onChanged: () => void }) {
@@ -67,7 +68,7 @@ function EvidenceCell({ paper, column, onOpen }: { paper: ReviewPaper; column: R
   return (
     <button className="cell" onClick={onOpen} aria-label={`${column.label} evidence for paper ${paper.ref}`}>
       {values.length
-        ? <>{truncate(values[0].value ?? '', 180)}{values.length > 1 && <span className="muted"> +{values.length - 1} more</span>}</>
+        ? <>{truncate(readable(values[0].value ?? ''), 180)}{values.length > 1 && <span className="muted"> +{values.length - 1} more</span>}</>
         : <em className="muted">{CELL_TEXT[state]}</em>}
     </button>
   )
