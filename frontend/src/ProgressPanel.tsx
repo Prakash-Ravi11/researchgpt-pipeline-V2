@@ -21,6 +21,24 @@ export function ProgressPanel({ review, onChanged }: { review: Review; onChanged
       setMessage('API unreachable')
     } finally { setBusy(false); setConfirming(false) }
   }
+
+  async function retryFailed() {
+    setBusy(true); setMessage(null)
+    try {
+      const { data, error } = await api.POST('/api/projects/{project_id}/retry-failed', {
+        params: { path: { project_id: review.project_id } },
+      })
+      if (!data) { setMessage(errorMessage(error)); return }
+      const notes = [
+        data.skipped_uploads ? `${data.skipped_uploads} uploaded paper(s) must be uploaded again` : '',
+        data.not_queued ? `${data.not_queued} not queued (queue full)` : '',
+      ].filter(Boolean).join('; ')
+      setMessage(`Queued ${data.job_ids.length} paper(s) again.${notes ? ' ' + notes + '.' : ''}`)
+      onChanged()
+    } catch {
+      setMessage('API unreachable')
+    } finally { setBusy(false) }
+  }
   const total = review.papers.length
   const done = counts.COMPLETE + counts.PARTIAL + counts.FAILED
   const percent = total ? Math.round((done / total) * 100) : 0
@@ -35,6 +53,11 @@ export function ProgressPanel({ review, onChanged }: { review: Review; onChanged
       <ul className="chips">
         {STATES.map(s => <li key={s} className={`chip chip-${s.toLowerCase()}`}>{s.toLowerCase()} {counts[s]}</li>)}
       </ul>
+      {counts.FAILED > 0 && (
+        <div className="cancel-row">
+          <button type="button" disabled={busy} onClick={retryFailed}>Retry {counts.FAILED} failed</button>
+        </div>
+      )}
       {counts.QUEUED > 0 && (
         <div className="cancel-row">
           {!confirming

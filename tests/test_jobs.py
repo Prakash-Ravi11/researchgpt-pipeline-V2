@@ -4,6 +4,7 @@ Uses the synthetic fixture document, TinyEncoder and QuotedFixtureLLM doubles
 with a real Chroma index, as in tests/test_api.py. No model or network.
 """
 import base64
+import json
 import sqlite3
 import threading
 
@@ -246,3 +247,27 @@ def test_cancel_queued_endpoint(tmp_path):
     assert response.status_code == 200 and response.json() == {"project_id": "p", "cancelled": 1}
     assert client.get("/api/jobs/waiting").json()["error"] == "cancelled_by_user"
     assert client.post("/api/projects/none/cancel-queued").json()["cancelled"] == 0
+
+
+def test_retry_failed_requeues_the_newest_failed_job_per_paper(tmp_path):
+    db = tmp_path / "jobs.sqlite3"
+    store = JobStore(db)
+    request = lambda pid, **extra: json.dumps({"project_id": "p", "paper": {"paper_id": pid}, **extra})
+    rows = [("a-old", "A", {}, "FAILED"), ("a-new", "A", {}, "PARTIAL"),        # A recovered: not retried
+            ("b", "B", {"retrieval": "hybrid"}, "FAILED"),                      # B: retried, same settings
+            ("c", "C", {"representation": "pdf"}, "FAILED")]                    # upload: document gone
+    for job_id, pid, extra, status in rows:
+        store.enqueue(Job(job_id=job_id, project_id="p"), request(pid, **extra), b"%PDF" if extra.get("representation") else None)
+        store.claim_next()
+        store.finish(job_id, status)
+    client = TestClient(create_app(lambda req: None, job_db=db))   # no lifespan: the worker stays idle
+    response = client.post("/api/projects/p/retry-failed")
+    body = response.json()
+    assert response.status_code == 202 and len(body["job_ids"]) == 1 and body["skipped_uploads"] == 1
+    retried = store.get(body["job_ids"][0])
+    assert retried.status == "QUEUED" and retried.project_id == "p"
+    with sqlite3.connect(db) as conn:
+        stored = json.loads(conn.execute("SELECT request_json FROM jobs WHERE job_id=?", (retried.job_id,)).fetchone()[0])
+    assert stored["paper"]["paper_id"] == "B" and stored["retrieval"] == "hybrid"
+    assert store.get("b").status == "FAILED"                        # history kept
+    assert client.post("/api/projects/none/retry-failed").json()["job_ids"] == []

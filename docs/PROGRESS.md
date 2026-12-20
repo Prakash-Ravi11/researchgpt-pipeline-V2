@@ -1,5 +1,30 @@
 # Progress
 
+### First CPU extraction completed; retry failed papers - 2026-12-20
+
+The user's 2-paper run (project "dsdsd", hybrid retrieval, bounded profile,
+CPU only), read back from the API and the job DB (opened read-only):
+- Paper 1 "Evaluating Retrieval Quality in Retrieval-Augmented Generation":
+  PARTIAL. Acquisition 2.7 s, parsing 1.9 s, BGE indexing 60.6 s, retrieval
+  1.2 s, Qwen extraction 892.5 s (4,765 prompt / 1,974 completion tokens,
+  finish_reason stop), verification 0.2 s. This is the first live extraction
+  on this machine; the 1800 s timeout was enough.
+- Paper 2 "Ragas": extraction began 18:36 UTC and the job finished at 06:31
+  UTC the next day with `ReadTimeout`. A 12-hour gap with a 30-minute timeout
+  points to the computer sleeping during the model call (inferred, not
+  confirmed).
+Extraction quality of paper 1 has not been reviewed yet.
+
+New: `POST /api/projects/{project_id}/retry-failed` queues again every paper
+whose newest job failed, with the same request; earlier jobs stay as history.
+Papers that came from an upload are skipped (`skipped_uploads`; documents are
+dropped after a job). The Progress tab shows "Retry N failed".
+
+Commands: `tests/test_jobs.py` 14 passed (1 new test: newest-failed-only,
+same settings, uploads skipped, history kept); full suite 223 passed in
+29.7 s. `openapi.json` and `schema.d.ts` regenerated; frontend build and lint
+clean. The button has not been checked in a browser.
+
 ### Cancel queued papers - 2026-12-19
 
 `POST /api/projects/{project_id}/cancel-queued` marks that project's QUEUED

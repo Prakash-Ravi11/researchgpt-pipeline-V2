@@ -24,7 +24,7 @@ from pipeline.retrieval.index import BGEEncoder, ChromaIndex
 from pipeline.service import EvidencePipeline
 from shared.schemas import ExtractedPaper, Job, Paper
 from pipeline.inference.packages import TrustedInputStore,PackageError,unpack_result,import_result
-from api.review import CancelResponse, Review, ProjectSummary, build_review, download_name, render_docx, render_markdown
+from api.review import CancelResponse, RetryResponse, Review, ProjectSummary, build_review, download_name, render_docx, render_markdown
 from api.discovery import SELECTION_METHOD, BasePaperFinder, describe_discovery_error
 from api.jobs import JobStore, JobWorker, QueueFull, current_job_id
 
@@ -300,6 +300,30 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
     def cancel_queued(project_id: str):
         # Queued papers become FAILED (cancelled_by_user); the running one finishes.
         return CancelResponse(project_id=project_id, cancelled=job_store.cancel_queued(project_id))
+
+    @app.post("/api/projects/{project_id}/retry-failed", response_model=RetryResponse, status_code=202)
+    def retry_failed(project_id: str):
+        """Queue again every paper whose newest job failed, with the same request.
+
+        Earlier jobs stay as history; the review shows the newest job per paper."""
+        latest: dict[str, dict] = {}
+        for record in job_store.project_records(project_id):   # oldest first
+            request = ProcessRequest.model_validate_json(record["request_json"])
+            latest[request.paper.paper_id] = {**record, "request": request}
+        response = RetryResponse(project_id=project_id, job_ids=[])
+        for record in latest.values():
+            if record["status"] != "FAILED":
+                continue
+            if record["request"].representation is not None:
+                response.skipped_uploads += 1
+                continue
+            try:
+                response.job_ids.append(enqueue(record["request"]).job_id)
+            except QueueFull:
+                response.not_queued += 1
+        if response.job_ids:
+            worker.notify()
+        return response
 
     @app.get("/api/projects", response_model=list[ProjectSummary])
     def list_projects(limit: int = Query(default=100, ge=1, le=200)):

@@ -952,6 +952,37 @@
         "title": "ProjectSummary",
         "type": "object"
       },
+      "RetryResponse": {
+        "properties": {
+          "job_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Job Ids",
+            "type": "array"
+          },
+          "not_queued": {
+            "default": 0,
+            "title": "Not Queued",
+            "type": "integer"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "skipped_uploads": {
+            "default": 0,
+            "title": "Skipped Uploads",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project_id",
+          "job_ids"
+        ],
+        "title": "RetryResponse",
+        "type": "object"
+      },
       "Review": {
         "properties": {
           "columns": {
@@ -1841,6 +1872,46 @@
           }
         },
         "summary": "Compare"
+      }
+    },
+    "/api/projects/{project_id}/retry-failed": {
+      "post": {
+        "description": "Queue again every paper whose newest job failed, with the same request.\n\nEarlier jobs stay as history; the review shows the newest job per paper.",
+        "operationId": "retry_failed_api_projects__project_id__retry_failed_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry Failed"
       }
     },
     "/api/projects/{project_id}/review": {

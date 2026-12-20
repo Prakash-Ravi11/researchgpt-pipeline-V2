@@ -56,6 +56,13 @@ class CancelResponse(BaseModel):
     cancelled: int
 
 
+class RetryResponse(BaseModel):
+    project_id: str
+    job_ids: list[str]
+    skipped_uploads: int = 0     # uploaded documents are not kept after a job, so cannot be rerun
+    not_queued: int = 0          # queue full
+
+
 class ProjectSummary(BaseModel):
     project_id: str
     jobs: int

@@ -161,6 +161,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/retry-failed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry Failed
+         * @description Queue again every paper whose newest job failed, with the same request.
+         *
+         *     Earlier jobs stay as history; the review shows the newest job per paper.
+         */
+        post: operations["retry_failed_api_projects__project_id__retry_failed_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/review": {
         parameters: {
             query?: never;
@@ -614,6 +636,23 @@ export interface components {
             queued: number;
             /** Running */
             running: number;
+        };
+        /** RetryResponse */
+        RetryResponse: {
+            /** Job Ids */
+            job_ids: string[];
+            /**
+             * Not Queued
+             * @default 0
+             */
+            not_queued?: number;
+            /** Project Id */
+            project_id: string;
+            /**
+             * Skipped Uploads
+             * @default 0
+             */
+            skipped_uploads?: number;
         };
         /** Review */
         Review: {
@@ -1074,6 +1113,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CompareResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_failed_api_projects__project_id__retry_failed_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetryResponse"];
                 };
             };
             /** @description Validation Error */
