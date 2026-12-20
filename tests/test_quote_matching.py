@@ -148,12 +148,12 @@ def test_reverify_records_a_new_job_from_saved_answers_without_a_model_call(tmp_
         assert trace["verification_input"]["delivered_chunks"]
 
         body = client.post("/api/projects/fixture/reverify", json={}).json()
-        assert len(body["reverified_job_ids"]) == 1 and body["quote_matching"] == "linebreak_hyphen_refs_v1"
+        assert len(body["reverified_job_ids"]) == 1 and body["quote_matching"] == "quote_relocation_v1"
         assert body["cells_before"] == body["cells_after"] == 1        # fixture has no line-break hyphens
         new = client.get("/api/jobs/" + body["reverified_job_ids"][0]).json()
         assert new["status"] == first["status"]
         assert new["result"]["trace"]["reverified_from"] == {"job_id": first["job_id"], "quote_matching": "strict_v1"}
-        assert new["result"]["trace"]["quote_matching"] == "linebreak_hyphen_refs_v1"
+        assert new["result"]["trace"]["quote_matching"] == "quote_relocation_v1"
         assert client.get("/api/jobs/" + first["job_id"]).json()["status"] == first["status"]   # history kept
         review = client.get("/api/projects/fixture/review").json()
         assert review["superseded_jobs"] == 1 and review["papers"][0]["job_id"] == new["job_id"]
@@ -185,4 +185,80 @@ def test_reverify_refuses_changed_text_and_reruns_legacy_results_only_on_request
         rerun = client.post("/api/projects/fixture/reverify", json={"rerun_legacy": True}).json()
         assert len(rerun["rerun_job_ids"]) == 1
         job = wait_for_job(client, rerun["rerun_job_ids"][0])
-        assert job["result"]["trace"]["quote_matching"] == "linebreak_hyphen_refs_v1"
+        assert job["result"]["trace"]["quote_matching"] == "quote_relocation_v1"
+
+
+def _chunks(paper_id, texts, gaps=None):
+    """Consecutive paragraph chunks with document offsets; gaps[i] chars before chunk i."""
+    out, cursor = [], 0
+    for i, text in enumerate(texts):
+        cursor += (gaps or {}).get(i, 0)
+        out.append(Chunk(paper_id=paper_id, chunk_id=f"{paper_id}:{i}#0", block_id=f"{paper_id}:{i}", source="fixture",
+                         representation="pdf", section="body", page_or_node="1", char_start=cursor,
+                         char_end=cursor + len(text), text=text, chunk_index=0, block_type="paragraph"))
+        cursor += len(text)
+    return out
+
+
+RELOCATION_TEXTS = [
+    "Language models struggle to memorise knowledge that is only rarely\nmentioned in the training corpus.",
+    "Their core idea is that",
+    "We have highlighted the need for automated",
+    "reference-free evaluation of RAG systems. In par-\nticular, we argue for faithfulness.",
+]
+
+
+@pytest.mark.unit
+def test_relocation_finds_a_quote_cited_to_the_wrong_delivered_chunk():
+    paper = Paper(paper_id="p", title="Example")
+    chunks = _chunks("p", RELOCATION_TEXTS)
+    quote = "struggle to memorise knowledge that is only rarely mentioned in the training corpus."
+    candidate = {"value": quote, "evidence_span": quote, "chunk_id": "p:1#0"}        # wrong chunk cited
+    for rule in ("strict_v1", "linebreak_hyphen_v1", "linebreak_hyphen_refs_v1"):
+        assert verify_candidate("problem_statement", candidate, paper, chunks, chunks, rule).abstain_reason \
+            == "quote_not_in_delivered_chunk"
+    item = verify_candidate("problem_statement", candidate, paper, chunks, chunks, "quote_relocation_v1")
+    assert item.final == "RETURNED"
+    assert item.quote_location == {"kind": "relocated", "cited_chunk_id": "p:1#0", "chunk_ids": ["p:0#0"]}
+    ref = item.source_refs[0]
+    assert ref.chunk_id == "p:0#0" and RELOCATION_TEXTS[0][ref.char_start:ref.char_end] == item.evidence_span
+
+    # Never found in a chunk the model was not given, nor when two other chunks hold it.
+    assert verify_candidate("problem_statement", candidate, paper, chunks[1:], chunks,
+                            "quote_relocation_v1").abstain_reason == "quote_not_in_delivered_chunk"
+    twice = _chunks("p", RELOCATION_TEXTS[:2] + [RELOCATION_TEXTS[0]])
+    item = verify_candidate("problem_statement", candidate, paper, twice, twice, "quote_relocation_v1")
+    assert item.final == "ABSTAINED" and item.abstain_reason == "ambiguous_quote" and item.status == "AMBIGUOUS"
+    # A delivered chunk whose text differs from the indexed source is not trusted.
+    altered = [chunks[0].model_copy(update={"text": chunks[0].text + " "})] + chunks[1:]
+    assert verify_candidate("problem_statement", candidate, paper, altered, chunks,
+                            "quote_relocation_v1").abstain_reason == "quote_not_in_delivered_chunk"
+
+
+@pytest.mark.unit
+def test_relocation_accepts_a_quote_across_two_consecutive_delivered_chunks():
+    paper = Paper(paper_id="p", title="Example")
+    chunks = _chunks("p", RELOCATION_TEXTS)
+    quote = "We have highlighted the need for automated reference-free evaluation of RAG systems. In particular"
+    candidate = {"value": quote, "evidence_span": quote, "chunk_id": "p:3#0"}
+    assert verify_candidate("method", candidate, paper, chunks, chunks,
+                            "linebreak_hyphen_refs_v1").abstain_reason == "quote_not_in_delivered_chunk"
+    item = verify_candidate("method", candidate, paper, chunks, chunks, "quote_relocation_v1")
+    assert item.final == "RETURNED"
+    assert item.quote_location["kind"] == "spans_two_chunks"
+    first, second = item.source_refs
+    assert (first.chunk_id, second.chunk_id) == ("p:2#0", "p:3#0")
+    document = "".join(RELOCATION_TEXTS)
+    assert document[first.char_start:first.char_end] == RELOCATION_TEXTS[2]
+    assert document[second.char_start:second.char_end] == "reference-free evaluation of RAG systems. In par-\nticular"
+
+    # Both halves must have been given to the model, and the chunks must be adjacent.
+    assert verify_candidate("method", candidate, paper, [chunks[3]], chunks,
+                            "quote_relocation_v1").abstain_reason == "quote_not_in_delivered_chunk"
+    apart = _chunks("p", RELOCATION_TEXTS, gaps={3: 50})
+    assert verify_candidate("method", candidate, paper, apart, apart,
+                            "quote_relocation_v1").abstain_reason == "quote_not_in_delivered_chunk"
+    # A changed word is still a changed word.
+    edited = {**candidate, "value": quote.replace("We have", "We"), "evidence_span": quote.replace("We have", "We")}
+    assert verify_candidate("method", edited, paper, chunks, chunks,
+                            "quote_relocation_v1").abstain_reason == "quote_not_in_delivered_chunk"

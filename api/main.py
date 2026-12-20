@@ -29,7 +29,7 @@ from api.discovery import SELECTION_METHOD, BasePaperFinder, describe_discovery_
 from api.jobs import JobStore, JobWorker, QueueFull, current_job_id
 
 
-QuoteMatching = Literal["strict_v1", "linebreak_hyphen_v1", "linebreak_hyphen_refs_v1"]
+QuoteMatching = Literal["strict_v1", "linebreak_hyphen_v1", "linebreak_hyphen_refs_v1", "quote_relocation_v1"]
 
 
 class ProcessRequest(BaseModel):
@@ -42,7 +42,7 @@ class ProcessRequest(BaseModel):
     generation_profile: Literal["default", "bounded"] = "default"
     extraction_mode: Literal["quotation", "selection_v1"] = "quotation"
     field_set: Literal["baseline", "comparison_v1"] = "baseline"
-    # strict_v1 is the validated baseline; compare uses linebreak_hyphen_refs_v1.
+    # strict_v1 is the validated baseline; compare uses quote_relocation_v1.
     quote_matching: QuoteMatching = "strict_v1"
     representation: Literal["pdf", "jats_xml"] | None = None
     document_base64: str | None = Field(default=None, max_length=53_333_336)
@@ -60,7 +60,7 @@ class ProcessRequest(BaseModel):
 
 class ReverifyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    quote_matching: QuoteMatching = "linebreak_hyphen_refs_v1"
+    quote_matching: QuoteMatching = "quote_relocation_v1"
     # Papers extracted before raw answers were saved cannot be re-verified;
     # with this flag they are queued for a new model run instead.
     rerun_legacy: bool = False
@@ -314,7 +314,7 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
                 job_ids.append(enqueue(ProcessRequest(project_id=project_id, paper=paper, retrieval=req.retrieval,
                                                       generation_profile=req.generation_profile,
                                                       field_set="comparison_v1",
-                                                      quote_matching="linebreak_hyphen_refs_v1")).job_id)
+                                                      quote_matching="quote_relocation_v1")).job_id)
             except QueueFull:
                 not_queued.append({"paper_id": paper.paper_id, "reason": "job queue is full"})
         if job_ids:

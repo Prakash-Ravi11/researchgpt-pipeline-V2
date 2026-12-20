@@ -1,5 +1,37 @@
 # Progress
 
+### Quote relocation (quote_relocation_v1) - 2026-12-20
+
+Finding: a second Qwen run of the Ragas paper (job 1252a7f3, about 18 min)
+returned byte-identical candidates and delivered chunks, so the same 7 of 11
+cells. Of its 4 rejections: problem_statement and datasets quote the paper
+word for word but cite the wrong delivered chunk; metrics quotes word for word
+across the boundary of delivered chunks 82#0/83#0 (offsets 19646-19688-20137);
+features drops "The ... framework" from the source sentence (a real edit,
+correctly rejected).
+
+Change (opt-in, baseline unchanged): rule set `quote_relocation_v1` =
+linebreak_hyphen_refs_v1 plus `_relocate`: when the quote is missing from the
+cited chunk, accept it only if exactly one other delivered chunk of the paper
+holds it, or it runs across two consecutive delivered chunks (nothing indexed
+between them, at most 2 chars apart). Delivered chunks are used only if text
+and offsets equal the indexed source. References point to where the text is
+(two references for a spanning quote) and the cell records `quote_location`
+(kind, cited chunk, chunk ids). Several matches -> ambiguous_quote. Search and
+compare and Re-verify use it.
+
+Validation:
+- Offline replay on a copy of the user's data (DB and Chroma index; real saved
+  Qwen answers, indexed text digests matched): Ragas 7 -> 10
+  (problem_statement and datasets relocated, metrics spans 82#0+83#0);
+  features still rejected; eRAG 8 -> 8; no previously verified cell changed.
+- `scripts.evaluate` vs committed baseline: only latency and memory differ.
+- Tests: 2 new (relocated, not-delivered, twice -> ambiguous, altered chunk
+  untrusted; spanning, one half not delivered, non-adjacent, edited quote).
+  Full suite 244 passed. Frontend build and lint clean; types regenerated.
+
+Next action: user restarts the backend and clicks "Re-verify quotes".
+
 ### Reference numbers are not measurements (linebreak_hyphen_refs_v1) - 2026-12-20
 
 Finding (user screenshot, Ragas paper, Results): a verified quote "The results
