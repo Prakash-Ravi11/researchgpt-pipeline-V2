@@ -8,11 +8,18 @@ from src.evidence.gate import _gate_value
 from pipeline.evidence.quotes import resolve_quote
 
 
+# Quote matching rules. strict_v1 is the validated baseline; linebreak_hyphen_v1
+# also accepts PDF line-break hyphens joined or kept (see pipeline.evidence.quotes).
+QUOTE_MATCHING = {"strict_v1": "attested", "linebreak_hyphen_v1": "either"}
+
+
 def _contains_number(text: str, number: str) -> bool:
     return bool(re.search(r"(?<![\w.])" + re.escape(number) + r"(?!\w|\.\d)", text))
 
 
-def verify_candidate(field: str, candidate, paper: Paper, delivered: list[Chunk], corpus: list[Chunk]) -> FieldValue:
+def verify_candidate(field: str, candidate, paper: Paper, delivered: list[Chunk], corpus: list[Chunk],
+                     quote_matching: str = "strict_v1") -> FieldValue:
+    hyphens = QUOTE_MATCHING[quote_matching]
     value = candidate.get("value") if isinstance(candidate, dict) else str(candidate)
     item = FieldValue(field=field, value=value, status="ABSTAINED", evidence_status="UNSUPPORTED")
 
@@ -30,7 +37,7 @@ def verify_candidate(field: str, candidate, paper: Paper, delivered: list[Chunk]
     quote = candidate.get("evidence_span")
     if not isinstance(quote, str) or not quote.strip():
         return reject("quote_not_in_delivered_chunk")
-    delivered_match, error = resolve_quote(hit.text, quote)
+    delivered_match, error = resolve_quote(hit.text, quote, linebreak_hyphens=hyphens)
     if error:
         if error == "ambiguous":
             item.status = "AMBIGUOUS"
@@ -38,7 +45,7 @@ def verify_candidate(field: str, candidate, paper: Paper, delivered: list[Chunk]
     original = next((c for c in corpus if c.chunk_id == hit.chunk_id), None)
     if original is None or original.paper_id != paper.paper_id:
         return reject("quote_not_in_original_source_chunk")
-    source_match, error = resolve_quote(original.text, quote)
+    source_match, error = resolve_quote(original.text, quote, linebreak_hyphens=hyphens)
     if error:
         if error == "ambiguous":
             item.status = "AMBIGUOUS"
@@ -46,7 +53,7 @@ def verify_candidate(field: str, candidate, paper: Paper, delivered: list[Chunk]
     if original.char_start + source_match.start != hit.char_start + delivered_match.start:
         return reject("source_offset_disagrees")
     # An unrelated real quote cannot support an invented paraphrase.
-    value_match, error = resolve_quote(source_match.text, value)
+    value_match, error = resolve_quote(source_match.text, value, linebreak_hyphens=hyphens)
     if error:
         if error == "ambiguous":
             item.status = "AMBIGUOUS"

@@ -859,6 +859,15 @@
             "title": "Project Id",
             "type": "string"
           },
+          "quote_matching": {
+            "default": "strict_v1",
+            "enum": [
+              "strict_v1",
+              "linebreak_hyphen_v1"
+            ],
+            "title": "Quote Matching",
+            "type": "string"
+          },
           "representation": {
             "anyOf": [
               {
@@ -981,6 +990,88 @@
           "job_ids"
         ],
         "title": "RetryResponse",
+        "type": "object"
+      },
+      "ReverifyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "quote_matching": {
+            "default": "linebreak_hyphen_v1",
+            "enum": [
+              "strict_v1",
+              "linebreak_hyphen_v1"
+            ],
+            "title": "Quote Matching",
+            "type": "string"
+          },
+          "rerun_legacy": {
+            "default": false,
+            "title": "Rerun Legacy",
+            "type": "boolean"
+          }
+        },
+        "title": "ReverifyRequest",
+        "type": "object"
+      },
+      "ReverifyResponse": {
+        "properties": {
+          "cells_after": {
+            "title": "Cells After",
+            "type": "integer"
+          },
+          "cells_before": {
+            "title": "Cells Before",
+            "type": "integer"
+          },
+          "needs_rerun": {
+            "default": 0,
+            "title": "Needs Rerun",
+            "type": "integer"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "quote_matching": {
+            "title": "Quote Matching",
+            "type": "string"
+          },
+          "rerun_job_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rerun Job Ids",
+            "type": "array"
+          },
+          "reverified_job_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reverified Job Ids",
+            "type": "array"
+          },
+          "skipped": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "unchanged": {
+            "default": 0,
+            "title": "Unchanged",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project_id",
+          "quote_matching",
+          "reverified_job_ids",
+          "cells_before",
+          "cells_after"
+        ],
+        "title": "ReverifyResponse",
         "type": "object"
       },
       "Review": {
@@ -1912,6 +2003,63 @@
           }
         },
         "summary": "Retry Failed"
+      }
+    },
+    "/api/projects/{project_id}/reverify": {
+      "post": {
+        "description": "Verify each paper's saved model answers again under a quote-matching\nrule, with no model call. Each re-verified paper becomes a new finished\njob (the earlier one stays as history) and the review shows the newest.",
+        "operationId": "reverify_api_projects__project_id__reverify_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ReverifyRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReverifyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reverify"
       }
     },
     "/api/projects/{project_id}/review": {

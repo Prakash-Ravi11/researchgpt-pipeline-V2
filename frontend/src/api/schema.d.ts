@@ -183,6 +183,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/reverify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reverify
+         * @description Verify each paper's saved model answers again under a quote-matching
+         *     rule, with no model call. Each re-verified paper becomes a new finished
+         *     job (the earlier one stays as history) and the review shows the newest.
+         */
+        post: operations["reverify_api_projects__project_id__reverify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/review": {
         parameters: {
             query?: never;
@@ -600,6 +622,12 @@ export interface components {
             paper: components["schemas"]["Paper"];
             /** Project Id */
             project_id: string;
+            /**
+             * Quote Matching
+             * @default strict_v1
+             * @enum {string}
+             */
+            quote_matching?: "strict_v1" | "linebreak_hyphen_v1";
             /** Representation */
             representation?: ("pdf" | "jats_xml") | null;
             /**
@@ -653,6 +681,49 @@ export interface components {
              * @default 0
              */
             skipped_uploads?: number;
+        };
+        /** ReverifyRequest */
+        ReverifyRequest: {
+            /**
+             * Quote Matching
+             * @default linebreak_hyphen_v1
+             * @enum {string}
+             */
+            quote_matching?: "strict_v1" | "linebreak_hyphen_v1";
+            /**
+             * Rerun Legacy
+             * @default false
+             */
+            rerun_legacy?: boolean;
+        };
+        /** ReverifyResponse */
+        ReverifyResponse: {
+            /** Cells After */
+            cells_after: number;
+            /** Cells Before */
+            cells_before: number;
+            /**
+             * Needs Rerun
+             * @default 0
+             */
+            needs_rerun?: number;
+            /** Project Id */
+            project_id: string;
+            /** Quote Matching */
+            quote_matching: string;
+            /** Rerun Job Ids */
+            rerun_job_ids?: string[];
+            /** Reverified Job Ids */
+            reverified_job_ids: string[];
+            /** Skipped */
+            skipped?: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Unchanged
+             * @default 0
+             */
+            unchanged?: number;
         };
         /** Review */
         Review: {
@@ -1144,6 +1215,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RetryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reverify_api_projects__project_id__reverify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReverifyRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReverifyResponse"];
                 };
             };
             /** @description Validation Error */

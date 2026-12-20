@@ -132,6 +132,18 @@ class JobStore:
                 raise
         return job
 
+    def record_finished(self, job: Job, request_json: str, status: str, result: ExtractedPaper) -> Job:
+        """Insert a job that is already finished (a re-verification of an
+        earlier result). It does not count against the active-job limit."""
+        now = _now()
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO jobs (job_id, project_id, status, created_at, started_at, finished_at, request_json, "
+                "result_json, stage, stage_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'verification', ?)",
+                (job.job_id, job.project_id, status, job.created_at.isoformat(), now, now, request_json,
+                 result.model_dump_json(), now))
+        return job
+
     def claim_next(self) -> tuple[str, str, bytes | None] | None:
         """Atomically move the oldest QUEUED job to RUNNING and return its input."""
         with self._connect() as conn:

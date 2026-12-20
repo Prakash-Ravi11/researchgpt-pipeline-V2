@@ -3,6 +3,13 @@
 No case folding, punctuation substitution, numeric repair or approximate search.
 Line-break hyphens are removed only when the joined alphabetic word is also
 attested unbroken in the declared source chunk. Ordinary compounds keep '-'.
+
+Opt-in ``linebreak_hyphens="either"`` (quote matching linebreak_hyphen_v1):
+a hyphen at a line break between letters ("chal-\nlenges") matches the quote
+either joined ("challenges") or as a hyphenated compound ("self-attention"),
+because PDF text cannot tell the two apart and single-use words are rarely
+attested elsewhere in the same chunk. Everything else stays exact; the match
+still maps back to the untouched source text.
 """
 from dataclasses import dataclass
 import re
@@ -15,7 +22,12 @@ class QuoteMatch:
     text: str
 
 
-def _normalize(text: str, attested: set[str]):
+class _Everything:
+    def __contains__(self, item) -> bool:
+        return True
+
+
+def _normalize(text: str, attested):
     chars, spans = [], []
     i = 0
     while i < len(text):
@@ -51,17 +63,27 @@ def _normalize(text: str, attested: set[str]):
     return "".join(chars), spans
 
 
-def resolve_quote(source: str, quote: str) -> tuple[QuoteMatch | None, str | None]:
-    """Return a unique source slice, or 'missing' / 'ambiguous'."""
-    attested = set(re.findall(r"\b[A-Za-z]+\b", source))
-    normalized, mapping = _normalize(source, attested)
-    needle, _ = _normalize(quote, attested)
-    if not needle:
-        return None, "missing"
-    locations, cursor = set(), 0
-    while (found := normalized.find(needle, cursor)) >= 0:
-        locations.add((mapping[found][0], mapping[found + len(needle) - 1][1]))
-        cursor = found + 1
+def resolve_quote(source: str, quote: str, *, linebreak_hyphens: str = "attested"
+                  ) -> tuple[QuoteMatch | None, str | None]:
+    """Return a unique source slice, or 'missing' / 'ambiguous'.
+
+    linebreak_hyphens: "attested" (default, unchanged) or "either" (see module doc)."""
+    if linebreak_hyphens == "attested":
+        variants = [set(re.findall(r"\b[A-Za-z]+\b", source))]
+    elif linebreak_hyphens == "either":
+        variants = [_Everything(), set()]      # joined, then kept as "-"
+    else:
+        raise ValueError("unknown linebreak_hyphens mode")
+    locations = set()
+    for attested in variants:
+        normalized, mapping = _normalize(source, attested)
+        needle, _ = _normalize(quote, attested)
+        if not needle:
+            continue
+        cursor = 0
+        while (found := normalized.find(needle, cursor)) >= 0:
+            locations.add((mapping[found][0], mapping[found + len(needle) - 1][1]))
+            cursor = found + 1
     if len(locations) != 1:
         return None, "ambiguous" if locations else "missing"
     start, end = next(iter(locations))

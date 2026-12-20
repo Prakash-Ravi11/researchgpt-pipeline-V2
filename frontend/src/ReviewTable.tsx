@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { CELL_TEXT, columnValues, reviewDownloadUrl, stepLabel, type Review, type ReviewColumn, type ReviewPaper } from './api/client'
 import { EvidencePanel } from './EvidencePanel'
+import { ReverifyBar } from './ReverifyBar'
 
-export function ReviewTable({ review }: { review: Review }) {
+export function ReviewTable({ review, onChanged }: { review: Review; onChanged: () => void }) {
   const [open, setOpen] = useState<{ paper: ReviewPaper; column: ReviewColumn } | null>(null)
 
   return (
@@ -15,6 +16,7 @@ export function ReviewTable({ review }: { review: Review }) {
         </div>
       </div>
       <p className="muted">Cells show verbatim, verified quotations from each paper. Click a cell for its evidence and source location.</p>
+      <ReverifyBar review={review} onChanged={onChanged} />
       <div className="table-scroll">
         <table className="review">
           <thead>

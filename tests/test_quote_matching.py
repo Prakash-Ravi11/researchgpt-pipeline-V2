@@ -1,0 +1,142 @@
+"""Opt-in quote matching linebreak_hyphen_v1 and re-verification of saved answers.
+
+The strict_v1 baseline is covered by tests/test_quote_resolution.py and must not
+change; these tests pin what the opt-in rule adds and what it still rejects."""
+import json
+import sqlite3
+
+import pytest
+from fastapi.testclient import TestClient
+
+from api.main import create_app
+from pipeline.evidence.quotes import resolve_quote
+from pipeline.evidence.verification import verify_candidate
+from pipeline.retrieval.index import ChromaIndex
+from pipeline.service import EvidencePipeline
+from shared.schemas import Chunk, Paper
+from tests.helpers import QuotedFixtureLLM, TinyEncoder, fixture_document
+from tests.test_api import wait_for_job
+
+EITHER = {"linebreak_hyphens": "either"}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("source,quote", [
+    ("presents chal-\nlenges, particularly", "presents challenges, particularly"),   # single-use word
+    ("re-\ncover", "recover"),                                                         # strict rejects this
+    ("self-\nattention layers", "self-attention layers"),                              # real compound
+    ("self-\nattention layers", "selfattention layers"),                               # PDF cannot tell
+    ("Tra-\nditional  end-to-end", "Traditional end-to-end"),
+])
+def test_linebreak_hyphen_matches_joined_or_hyphenated(source, quote):
+    match, error = resolve_quote(source, quote, **EITHER)
+    assert error is None and match.start == 0 and match.text == source[match.start:match.end]
+
+
+@pytest.mark.unit
+def test_linebreak_hyphen_mode_keeps_everything_else_exact():
+    assert resolve_quote("re-\ncover", "recover") == (None, "missing")            # default is unchanged
+    assert resolve_quote("chal-\nlenges", "challenges")[1] == "missing"
+    assert resolve_quote("10-\n20 epochs", "1020 epochs", **EITHER)[1] == "missing"   # digits are never joined
+    assert resolve_quote("score -\n5", "score 5", **EITHER)[1] == "missing"           # nor a detached minus sign
+    assert resolve_quote("chal-\nlenges", "chalenges", **EITHER)[1] == "missing"
+    assert resolve_quote("28.4 BLEU", "28.5 BLEU", **EITHER)[1] == "missing"
+    assert resolve_quote("chal- lenges", "challenges", **EITHER)[1] == "missing"      # no line break: not a split
+    assert resolve_quote("chal-\nlenges and chal-\nlenges", "challenges", **EITHER)[1] == "ambiguous"
+    with pytest.raises(ValueError):
+        resolve_quote("a", "a", linebreak_hyphens="fuzzy")
+
+
+@pytest.mark.unit
+def test_verifier_quote_matching_is_opt_in_and_keeps_source_text():
+    paper = Paper(paper_id="arxiv:2404.13781", title="Example")
+    text = "Evaluating RAG presents chal-\nlenges, particularly for retrieval models."
+    chunk = Chunk(paper_id=paper.paper_id, chunk_id="c#0", block_id="c", source="fixture", representation="pdf",
+                  section="intro", page_or_node="1", char_start=0, char_end=len(text), text=text,
+                  chunk_index=0, block_type="paragraph")
+    quote = "Evaluating RAG presents challenges, particularly for retrieval models."
+    candidate = {"value": quote, "evidence_span": quote, "chunk_id": "c#0"}
+    strict = verify_candidate("problem_statement", candidate, paper, [chunk], [chunk])
+    assert strict.final == "ABSTAINED" and strict.abstain_reason == "quote_not_in_delivered_chunk"
+    tolerant = verify_candidate("problem_statement", candidate, paper, [chunk], [chunk], "linebreak_hyphen_v1")
+    assert tolerant.final == "RETURNED" and tolerant.evidence_span == text      # the paper's own text is shown
+    assert tolerant.proposed_evidence_span == quote
+    assert tolerant.source_refs[0].char_start == 0 and tolerant.source_refs[0].char_end == len(text)
+    with pytest.raises(KeyError):
+        verify_candidate("problem_statement", candidate, paper, [chunk], [chunk], "loose")
+
+
+@pytest.mark.unit
+def test_pipeline_validates_quote_matching(tmp_path):
+    index = ChromaIndex("p", tmp_path / "db", TinyEncoder())
+    with pytest.raises(ValueError, match="unknown quote matching"):
+        EvidencePipeline(None, index, QuotedFixtureLLM(), quote_matching="loose")
+    with pytest.raises(ValueError, match="quotation extraction only"):
+        EvidencePipeline(None, index, QuotedFixtureLLM(), extraction_mode="selection_v1",
+                         context_mode="relationship_v1", quote_matching="linebreak_hyphen_v1")
+
+
+def _app(tmp_path, db):
+    document = fixture_document()
+
+    class FixtureSource:
+        def acquire(self, paper):
+            return document
+
+    def factory(req):
+        return EvidencePipeline(FixtureSource(), ChromaIndex(req.project_id, tmp_path / "db", TinyEncoder()),
+                                QuotedFixtureLLM(), quote_matching=req.quote_matching)
+    return create_app(factory, job_db=db, cors_origins=[],
+                      index_factory=lambda project_id: ChromaIndex(project_id, tmp_path / "db", TinyEncoder()))
+
+
+@pytest.mark.integration
+def test_reverify_records_a_new_job_from_saved_answers_without_a_model_call(tmp_path):
+    db = tmp_path / "jobs.sqlite3"
+    request = {"project_id": "fixture", "paper": {"paper_id": "SYN"}}
+    with TestClient(_app(tmp_path, db)) as client:
+        first = wait_for_job(client, client.post("/api/jobs", json=request).json()["job_id"])
+        trace = first["result"]["trace"]
+        assert trace["quote_matching"] == "strict_v1" and trace["chunk_corpus_sha256"]
+        assert trace["verification_input"]["candidates"]["results"][0]["chunk_id"]
+        assert trace["verification_input"]["delivered_chunks"]
+
+        body = client.post("/api/projects/fixture/reverify", json={}).json()
+        assert len(body["reverified_job_ids"]) == 1 and body["quote_matching"] == "linebreak_hyphen_v1"
+        assert body["cells_before"] == body["cells_after"] == 1        # fixture has no line-break hyphens
+        new = client.get("/api/jobs/" + body["reverified_job_ids"][0]).json()
+        assert new["status"] == first["status"]
+        assert new["result"]["trace"]["reverified_from"] == {"job_id": first["job_id"], "quote_matching": "strict_v1"}
+        assert new["result"]["trace"]["quote_matching"] == "linebreak_hyphen_v1"
+        assert client.get("/api/jobs/" + first["job_id"]).json()["status"] == first["status"]   # history kept
+        review = client.get("/api/projects/fixture/review").json()
+        assert review["superseded_jobs"] == 1 and review["papers"][0]["job_id"] == new["job_id"]
+
+        again = client.post("/api/projects/fixture/reverify", json={}).json()
+        assert again["reverified_job_ids"] == [] and again["unchanged"] == 1
+
+
+@pytest.mark.integration
+def test_reverify_refuses_changed_text_and_reruns_legacy_results_only_on_request(tmp_path):
+    db = tmp_path / "jobs.sqlite3"
+    request = {"project_id": "fixture", "paper": {"paper_id": "SYN"}}
+    with TestClient(_app(tmp_path, db)) as client:
+        job_id = wait_for_job(client, client.post("/api/jobs", json=request).json()["job_id"])["job_id"]
+        # The index now holds different text for the paper: re-verifying would be unsound.
+        index = ChromaIndex("fixture", tmp_path / "db", TinyEncoder())
+        chunks = index.all_chunks("SYN")
+        index.replace_paper("SYN", [chunks[0].model_copy(update={"text": chunks[0].text + " changed"})] + chunks[1:])
+        body = client.post("/api/projects/fixture/reverify", json={}).json()
+        assert body["reverified_job_ids"] == [] and body["skipped"] == [{"paper_id": "SYN", "reason": "indexed_text_changed"}]
+
+        # A result from before raw answers were saved.
+        with sqlite3.connect(db) as conn:
+            result = json.loads(conn.execute("SELECT result_json FROM jobs WHERE job_id=?", (job_id,)).fetchone()[0])
+            del result["trace"]["verification_input"]
+            conn.execute("UPDATE jobs SET result_json=? WHERE job_id=?", (json.dumps(result), job_id))
+        legacy = client.post("/api/projects/fixture/reverify", json={}).json()
+        assert legacy["needs_rerun"] == 1 and legacy["rerun_job_ids"] == []
+        rerun = client.post("/api/projects/fixture/reverify", json={"rerun_legacy": True}).json()
+        assert len(rerun["rerun_job_ids"]) == 1
+        job = wait_for_job(client, rerun["rerun_job_ids"][0])
+        assert job["result"]["trace"]["quote_matching"] == "linebreak_hyphen_v1"

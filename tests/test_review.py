@@ -116,7 +116,7 @@ def test_compare_endpoint_queues_comparison_jobs_and_fills_review(tmp_path):
 
     seen = []
     def factory(req):
-        seen.append(req.field_set)
+        seen.append((req.field_set, req.quote_matching))
         return EvidencePipeline(FixtureSource(), ChromaIndex(req.project_id, tmp_path / "db", TinyEncoder()),
                                 QuotedFixtureLLM(), retrieval=req.retrieval, field_set=req.field_set)
 
@@ -135,7 +135,7 @@ def test_compare_endpoint_queues_comparison_jobs_and_fills_review(tmp_path):
         assert finder.calls == [("segmentation", 3, (2015, 2026), "auto")]   # arXiv, then OpenAlex, by default
         assert len(body["job_ids"]) == 1 and body["papers"][0]["paper_id"] == "SYN"
         assert wait_for_job(client, body["job_ids"][0])["status"] == "PARTIAL"
-        assert seen == ["comparison_v1"]
+        assert seen == [("comparison_v1", "linebreak_hyphen_v1")]   # compare uses hyphen-aware quotes
 
         review = client.get("/api/projects/lit/review").json()
         assert review["topic"] == "segmentation"

@@ -1,5 +1,64 @@
 # Progress
 
+### Hyphen-aware quote matching (linebreak_hyphen_v1) and Re-verify - 2026-12-20
+
+Diagnosis on the user's two real CPU papers (project "dsdsd", comparison_v1,
+bounded, hybrid; read-only DB plus a copy of the Chroma index): 8 of 22 cells
+verified. 11 rejections were `quote_not_in_delivered_chunk`; the quotes are
+real paper sentences (84-96% word overlap) broken by PDF line-break hyphens
+("chal-\nlenges", "expen-\nsive", "sen-\ntences"). The strict matcher only
+joins a split word that also appears unbroken in the same chunk, which
+single-use words do not.
+
+Change (opt-in, baseline unchanged):
+- `resolve_quote(..., linebreak_hyphens="either")`: a hyphen at a line break
+  between letters matches the quote joined or hyphenated; digits, detached
+  minus signs, no-line-break hyphens and every other character stay exact;
+  matches still map to the untouched source text, ambiguity still rejects.
+- `verify_candidate(..., quote_matching="strict_v1" | "linebreak_hyphen_v1")`,
+  `EvidencePipeline(quote_matching=...)` (quotation mode only),
+  `ProcessRequest.quote_matching` (default strict_v1). Search and compare
+  queues `linebreak_hyphen_v1`. The trace records `quote_matching`.
+- New quotation-mode traces save `verification_input` (the model's candidates
+  and the delivered chunks) and `chunk_corpus_sha256`.
+- `POST /api/projects/{id}/reverify`: re-runs verification on saved answers
+  with no model call; the indexed chunks must match the saved digest. Each
+  re-verified paper becomes a new finished job (`reverified_from`), so the old
+  result stays as history and the review shows the newest. Results without
+  saved answers report `needs_rerun`; `rerun_legacy: true` queues a new model
+  run. Frontend: "Re-verify quotes" on the comparison table, plus "Re-run N
+  older paper(s)" when needed.
+
+Validation:
+- Strict rule: `scripts.evaluate` fixture evaluation against
+  `tests/fixtures/annotations.json`: inputs (annotation, document, corpus
+  hashes) and all arm metrics equal the committed
+  `docs/evidence/fixture_evaluation.json`. The hyphen-aware rule gives the
+  same metrics; that fixture is JATS XML without line-break hyphens, so this
+  shows no disturbance, not a benefit.
+- The sprint quote replay (`docs/evidence/sprint_quote_replay.json`) could not
+  be rerun: its run outputs and source PDF are not on this machine.
+- Real-paper replay through `verify_candidate`: all 8 stored-verified cells
+  identical under both rules (exact replay); hyphen-aware 15 vs strict 9. The
+  rejected cells are a diagnostic replay: their quote and cited chunk were not
+  stored, so the stored value was used as the quote and the chunk was inferred.
+  Two Ragas numeric claims now stop at `incomplete_scientific_tuple` (tuple
+  unknown in the replay). attributed_to_cited_work and table_value_unbound
+  rejections are unchanged.
+- Tests: new `tests/test_quote_matching.py` (9 tests: joined, compound,
+  strict default, digits, minus, ambiguity, verifier source text, pipeline
+  validation, re-verify job/history/unchanged, changed index refused, legacy
+  rerun); compare test asserts linebreak_hyphen_v1. Full suite 233 passed twice
+  (~23 s). Frontend build and lint clean.
+- End to end on a copy of the user's data (isolated backend on port 8010 and
+  `vite preview` on 4180, both stopped afterwards): `reverify` returned
+  `needs_rerun: 2`, as expected for papers extracted before answers were saved.
+  The button was not clicked in a browser (the user declined opening Chrome).
+
+Next action: the user restarts the backend and frontend, clicks "Re-verify
+quotes" then "Re-run 2 older paper(s)" (about 15 min each, laptop awake), and
+reviews the filled cells.
+
 ### First CPU extraction completed; retry failed papers - 2026-12-20
 
 The user's 2-paper run (project "dsdsd", hybrid retrieval, bounded profile,

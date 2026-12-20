@@ -5,11 +5,31 @@ import time
 
 from shared.interfaces import AcquiredDocument
 from shared.schemas import ExtractedPaper, FieldValue, Paper, EvidenceBundle
-from pipeline.evidence.verification import verify_candidate
+from pipeline.evidence.verification import QUOTE_MATCHING, verify_candidate
 from pipeline.extraction.context import current_context
 from pipeline.extraction.prompt import FIELD_SETS, system_prompt
 from pipeline.parsing.documents import process
 from pipeline.retrieval.retrievers import FiveQueryRetriever, HybridRetriever, TableAwareRetriever, scored_records
+
+
+def corpus_digest(chunks) -> str:
+    import hashlib
+    return hashlib.sha256("\n".join(c.model_dump_json() for c in chunks).encode()).hexdigest()
+
+
+def verify_fields(field_names, parsed: dict, paper: Paper, delivered, corpus, quote_matching: str = "strict_v1"):
+    """Quotation-mode verification of every candidate, one list per field."""
+    fields = {}
+    for name in field_names:
+        fields[name] = [verify_candidate(name, c, paper, delivered, corpus, quote_matching) for c in parsed.get(name, [])]
+        fields[name] = fields[name] or [FieldValue(field=name, abstain_reason="missing_evidence", verification_state="UNAVAILABLE")]
+    return fields
+
+
+def result_status(fields) -> str:
+    values = [v for vs in fields.values() for v in vs]
+    return "COMPLETE" if all(v.final == "RETURNED" for v in values) else (
+        "PARTIAL" if any(v.final == "RETURNED" for v in values) else "ABSTAINED")
 
 
 # Steps run() reports, in order, through the optional on_stage callback.
@@ -19,7 +39,8 @@ PIPELINE_STEPS = ("acquisition", "parsing", "indexing", "retrieval", "context", 
 class EvidencePipeline:
     def __init__(self, source, index, llm, *, retrieval: str = "five_query", context_mode: str = "current",
                  max_words: int = 2500, context_builder=None, representation_profile: str = "baseline",
-                 extraction_mode: str = "quotation", field_set: str = "baseline"):
+                 extraction_mode: str = "quotation", field_set: str = "baseline",
+                 quote_matching: str = "strict_v1"):
         if retrieval not in ("five_query", "hybrid", "table_aware_v1"):
             raise ValueError("unknown retrieval mode")
         if context_mode != "current" and context_builder is None and context_mode!="relationship_v1":
@@ -36,6 +57,11 @@ class EvidencePipeline:
         if (context_mode=="relationship_v1") != (extraction_mode=="selection_v1"):
             raise ValueError("relationship context requires source selection")
         self.extraction_mode=extraction_mode
+        if quote_matching not in QUOTE_MATCHING:
+            raise ValueError("unknown quote matching")
+        if quote_matching != "strict_v1" and extraction_mode != "quotation":
+            raise ValueError("quote matching rules apply to quotation extraction only")
+        self.quote_matching = quote_matching
         if field_set not in FIELD_SETS:
             raise ValueError("unknown field set")
         if field_set != "baseline" and extraction_mode != "quotation":
@@ -55,6 +81,7 @@ class EvidencePipeline:
         trace = {"retrieval": self.retrieval, "context_mode": self.context_mode, "stage_ms": {},
                  "representation_profile": self.representation_profile,
                  "extraction_mode":self.extraction_mode, "field_set": self.field_set,
+                 "quote_matching": self.quote_matching,
                  "generation_profile": getattr(self.llm, "generation_profile", "custom_or_default")}
         started = time.perf_counter()
         stage = "acquisition"
@@ -89,6 +116,7 @@ class EvidencePipeline:
             trace["stage_ms"][stage] = (time.perf_counter() - t) * 1000
             trace["document"] = {k: v for k, v in doc.items() if k != "blocks"}
             trace["chunk_ids"] = [c.chunk_id for c in chunks]
+            trace["chunk_corpus_sha256"] = corpus_digest(chunks)
             if not chunks:
                 return ExtractedPaper(paper_id=paper.paper_id, acquisition_status=paper.acquisition_status,
                     status="ABSTAINED", fields={f: [FieldValue(field=f, abstain_reason="no_accessible_text")] for f in self.fields}, trace=trace)
@@ -134,22 +162,22 @@ class EvidencePipeline:
                 raise ValueError("extraction response does not follow field-array schema")
             stage, t = "verification", time.perf_counter()
             self._report(stage)
-            fields = {}
-            for name in self.fields:
-                candidates = parsed.get(name, [])
-                if self.extraction_mode=="selection_v1":
-                    from pipeline.extraction.selection import verify_selection
-                    fields[name]=[verify_selection(name,c,paper,context,chunks,bundles) for c in candidates]
-                else:
-                    fields[name]=[verify_candidate(name,c,paper,context.chunks,chunks) for c in candidates]
-                fields[name]=fields[name] or [FieldValue(field=name,abstain_reason="missing_evidence",verification_state="UNAVAILABLE")]
+            if self.extraction_mode=="selection_v1":
+                from pipeline.extraction.selection import verify_selection
+                fields = {}
+                for name in self.fields:
+                    fields[name]=[verify_selection(name,c,paper,context,chunks,bundles) for c in parsed.get(name, [])]
+                    fields[name]=fields[name] or [FieldValue(field=name,abstain_reason="missing_evidence",verification_state="UNAVAILABLE")]
+            else:
+                # Saved so a finished paper can be verified again (e.g. under a new
+                # quote-matching rule) without another model call.
+                trace["verification_input"] = {"candidates": {k: parsed.get(k, []) for k in self.fields},
+                                               "delivered_chunks": [c.model_dump(mode="json") for c in context.chunks]}
+                fields = verify_fields(self.fields, parsed, paper, context.chunks, chunks, self.quote_matching)
             trace["stage_ms"][stage] = (time.perf_counter() - t) * 1000
             trace["total_ms"] = (time.perf_counter() - started) * 1000
-            values = [v for vs in fields.values() for v in vs]
-            status = "COMPLETE" if all(v.final == "RETURNED" for v in values) else (
-                "PARTIAL" if any(v.final == "RETURNED" for v in values) else "ABSTAINED")
             return ExtractedPaper(paper_id=paper.paper_id, acquisition_status=paper.acquisition_status,
-                                  status=status, fields=fields, trace=trace,evidence_bundles=bundles)
+                                  status=result_status(fields), fields=fields, trace=trace,evidence_bundles=bundles)
         except Exception as exc:
             trace["total_ms"] = (time.perf_counter() - started) * 1000
             statuses = {"acquisition": "ACQUISITION_FAILED", "parsing": "PARSING_FAILED",
