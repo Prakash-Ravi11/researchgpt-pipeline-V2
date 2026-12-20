@@ -27,10 +27,15 @@ Validation:
   under strict_v1 and linebreak_hyphen_v1 and returned under the new rule; a
   claim with a real value gets the same verdict as before. Full suite 242
   passed. Frontend build and lint clean; OpenAPI types regenerated.
-- Not run against the user's live data; Re-verify on their project applies it
-  to papers whose saved answers exist.
+- On the user's live project "dsdsd" (two real CPU Qwen runs with saved
+  answers), the user clicked Re-verify after restarting the backend: verified
+  cells 13 -> 15 (Ragas 5 -> 7, eRAG 8 -> 8), matching an offline replay on a
+  copy of the data. Remaining empty cells: eRAG attributed_to_cited_work x2,
+  table_value_unbound x1; Ragas quote_not_in_delivered_chunk x4 (model
+  quoted text outside the delivered chunk).
 
-Next action: restart backend and frontend, click "Re-verify quotes".
+Next action: review extraction quality on more real papers; then the
+remaining plan items (hybrid_v2 option, frontend CI, Docker).
 
 ### Hyphen-aware quote matching (linebreak_hyphen_v1) and Re-verify - 2026-12-20
 
