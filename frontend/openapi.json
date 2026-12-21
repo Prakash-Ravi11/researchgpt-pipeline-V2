@@ -134,6 +134,34 @@
         "title": "CompareResponse",
         "type": "object"
       },
+      "DeleteProjectResponse": {
+        "properties": {
+          "index_deleted": {
+            "title": "Index Deleted",
+            "type": "boolean"
+          },
+          "jobs_deleted": {
+            "title": "Jobs Deleted",
+            "type": "integer"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "searches_deleted": {
+            "title": "Searches Deleted",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project_id",
+          "jobs_deleted",
+          "searches_deleted",
+          "index_deleted"
+        ],
+        "title": "DeleteProjectResponse",
+        "type": "object"
+      },
       "DiscoverRequest": {
         "properties": {
           "end_year": {
@@ -953,6 +981,11 @@
             "format": "date-time",
             "title": "Last Created At",
             "type": "string"
+          },
+          "papers": {
+            "default": 0,
+            "title": "Papers",
+            "type": "integer"
           },
           "partial": {
             "title": "Partial",
@@ -2009,6 +2042,46 @@
           }
         },
         "summary": "List Projects"
+      }
+    },
+    "/api/projects/{project_id}": {
+      "delete": {
+        "description": "Permanently delete a project: its jobs, results, saved searches and\nsearch index. Refused (409) while one of its papers is running.",
+        "operationId": "delete_project_api_projects__project_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteProjectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Project"
       }
     },
     "/api/projects/{project_id}/cancel-queued": {

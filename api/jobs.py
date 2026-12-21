@@ -35,6 +35,10 @@ ACTIVE = ("QUEUED", "RUNNING")
 INTERRUPTED = "interrupted_by_restart"
 CANCELLED = "cancelled_by_user"
 
+
+class ProjectBusy(RuntimeError):
+    """A project cannot be deleted while one of its jobs is running."""
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
     job_id       TEXT PRIMARY KEY,
@@ -216,6 +220,7 @@ class JobStore:
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT project_id, COUNT(*) AS jobs, "
+                "COUNT(DISTINCT json_extract(request_json, '$.paper.paper_id')) AS papers, "
                 "SUM(status='QUEUED') AS queued, SUM(status='RUNNING') AS running, "
                 "SUM(status='COMPLETE') AS complete, SUM(status='PARTIAL') AS partial, "
                 "SUM(status='FAILED') AS failed, MAX(created_at) AS last_created_at "
@@ -230,6 +235,33 @@ class JobStore:
                 "SELECT job_id, status, created_at, started_at, stage, stage_at, request_json, result_json, "
                 "error FROM jobs WHERE project_id=? ORDER BY created_at, rowid LIMIT ?", (project_id, limit)).fetchall()
         return [dict(row) for row in rows]
+
+    def delete_project(self, project_id: str) -> dict | None:
+        """Delete every job and saved search of a project, in one transaction.
+
+        Returns the counts, None if the project has no jobs, and raises
+        ProjectBusy while one of its jobs is RUNNING (its model call cannot be
+        stopped cleanly). QUEUED jobs are deleted, so the worker never runs them."""
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                counts = conn.execute("SELECT COUNT(*), SUM(status='RUNNING') FROM jobs WHERE project_id=?",
+                                      (project_id,)).fetchone()
+                if not counts[0]:
+                    conn.execute("ROLLBACK")
+                    return None
+                if counts[1]:
+                    conn.execute("ROLLBACK")
+                    raise ProjectBusy(project_id)
+                jobs = conn.execute("DELETE FROM jobs WHERE project_id=?", (project_id,)).rowcount
+                searches = conn.execute("DELETE FROM project_searches WHERE project_id=?", (project_id,)).rowcount
+                conn.execute("COMMIT")
+            except ProjectBusy:
+                raise
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+        return {"jobs": jobs, "searches": searches}
 
     def record_search(self, project_id: str, query: str, params: dict) -> None:
         with self._connect() as conn:

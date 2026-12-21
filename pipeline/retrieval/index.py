@@ -86,6 +86,10 @@ class ChromaIndex:
         if stale:
             self.collection.delete(ids=sorted(stale))
 
+    def drop(self) -> None:
+        """Delete this project's whole collection (all papers' chunks and vectors)."""
+        self.client.delete_collection(self.collection.name)
+
     def all_chunks(self, paper_id: str) -> list[Chunk]:
         result = self.collection.get(where={"paper_id": paper_id}, include=["metadatas"])
         return sorted([Chunk.model_validate_json(m["chunk_json"]) for m in result["metadatas"]],

@@ -25,9 +25,9 @@ from pipeline.extraction.prompt import FIELD_SETS
 from pipeline.service import EvidencePipeline, corpus_digest, result_status, verify_saved
 from shared.schemas import Chunk, ExtractedPaper, Job, Paper
 from pipeline.inference.packages import TrustedInputStore,PackageError,unpack_result,import_result
-from api.review import FINISHED, CancelResponse, RetryResponse, Review, ProjectSummary, build_review, current_records, download_name, render_docx, render_markdown
+from api.review import FINISHED, CancelResponse, DeleteProjectResponse, RetryResponse, Review, ProjectSummary, build_review, current_records, download_name, render_docx, render_markdown
 from api.discovery import SELECTION_METHOD, BasePaperFinder, describe_discovery_error
-from api.jobs import CANCELLED, JobStore, JobWorker, QueueFull, current_job_id
+from api.jobs import CANCELLED, JobStore, JobWorker, ProjectBusy, QueueFull, current_job_id
 
 
 QuoteMatching = Literal["strict_v1", "linebreak_hyphen_v1", "linebreak_hyphen_refs_v1", "quote_relocation_v1"]
@@ -230,7 +230,7 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
     if origins:
         # No cookies or auth headers are used, so credentials stay disabled.
         app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=False,
-                           allow_methods=["GET", "POST"], allow_headers=["Content-Type"],
+                           allow_methods=["GET", "POST", "DELETE"], allow_headers=["Content-Type"],
                            expose_headers=["Content-Disposition"])
     inference_store=TrustedInputStore(inference_input_root)
 
@@ -489,6 +489,24 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
         if out.rerun_job_ids:
             worker.notify()
         return out
+
+    @app.delete("/api/projects/{project_id}", response_model=DeleteProjectResponse)
+    def delete_project(project_id: str):
+        """Permanently delete a project: its jobs, results, saved searches and
+        search index. Refused (409) while one of its papers is running."""
+        try:
+            counts = job_store.delete_project(project_id)
+        except ProjectBusy:
+            raise HTTPException(409, "a paper in this project is running; wait for it to finish, then delete") from None
+        if counts is None:
+            raise HTTPException(404, "project has no jobs")
+        try:
+            index_factory(project_id).drop()
+            index_deleted = True
+        except Exception:  # the jobs are gone either way; report the index separately
+            index_deleted = False
+        return DeleteProjectResponse(project_id=project_id, jobs_deleted=counts["jobs"],
+                                     searches_deleted=counts["searches"], index_deleted=index_deleted)
 
     @app.get("/api/projects", response_model=list[ProjectSummary])
     def list_projects(limit: int = Query(default=100, ge=1, le=200)):

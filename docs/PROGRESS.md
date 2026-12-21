@@ -1,5 +1,24 @@
 # Progress
 
+### Delete a project; project list counts papers, not jobs - 2026-12-21
+
+`DELETE /api/projects/{id}`: one SQLite transaction deletes the project's jobs
+(results and history included) and saved searches, refused with 409 while a
+job is RUNNING (queued jobs are deleted, so the worker never runs them); then
+`ChromaIndex.drop()` deletes the project's collection (`index_deleted` reports
+whether that worked). 404 for an unknown project. CORS allows DELETE.
+`ProjectSummary.papers` counts distinct paper IDs (json_extract), since `jobs`
+also counts retries, cancellations and re-asks (my-review showed "59 papers"
+for 20). Frontend: "Delete" next to the project select, with a confirmation
+naming the paper count and that it cannot be undone; disabled while a paper
+is running; then another project is selected.
+
+Validation: tests/test_delete_project.py (two projects: delete one, counts,
+its review 404, its index empty, the other project and index untouched,
+second delete 404; running paper -> 409 and nothing deleted, then delete
+works). Full suite 265 passed twice. Frontend build and lint clean; OpenAPI
+and types regenerated. No project of the user's was deleted.
+
 ### Keep finished fields when Qwen's answer is cut off (opt-in) - 2026-12-21
 
 Seen in Docker: arXiv 2603.01759 (my-review) failed EXTRACTION_FAILED /

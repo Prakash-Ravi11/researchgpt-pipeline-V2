@@ -124,6 +124,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Project
+         * @description Permanently delete a project: its jobs, results, saved searches and
+         *     search index. Refused (409) while one of its papers is running.
+         */
+        delete: operations["delete_project_api_projects__project_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/cancel-queued": {
         parameters: {
             query?: never;
@@ -346,6 +367,17 @@ export interface components {
             query: string;
             /** Selection Method */
             selection_method: string;
+        };
+        /** DeleteProjectResponse */
+        DeleteProjectResponse: {
+            /** Index Deleted */
+            index_deleted: boolean;
+            /** Jobs Deleted */
+            jobs_deleted: number;
+            /** Project Id */
+            project_id: string;
+            /** Searches Deleted */
+            searches_deleted: number;
         };
         /** DiscoverRequest */
         DiscoverRequest: {
@@ -688,6 +720,11 @@ export interface components {
              * Format: date-time
              */
             last_created_at: string;
+            /**
+             * Papers
+             * @default 0
+             */
+            papers?: number;
             /** Partial */
             partial: number;
             /** Project Id */
@@ -1187,6 +1224,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_project_api_projects__project_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeleteProjectResponse"];
                 };
             };
             /** @description Validation Error */

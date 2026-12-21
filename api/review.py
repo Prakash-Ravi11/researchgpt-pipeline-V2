@@ -67,12 +67,20 @@ class RetryResponse(BaseModel):
 class ProjectSummary(BaseModel):
     project_id: str
     jobs: int
+    papers: int = 0          # distinct paper IDs; jobs also counts retries and re-runs
     queued: int
     running: int
     complete: int
     partial: int
     failed: int
     last_created_at: datetime
+
+
+class DeleteProjectResponse(BaseModel):
+    project_id: str
+    jobs_deleted: int
+    searches_deleted: int
+    index_deleted: bool
 
 
 class ReviewPaper(BaseModel):
