@@ -1,5 +1,22 @@
 # Progress
 
+### Frontend CI job - 2026-12-21
+
+`.github/workflows/ci.yml` gains a `frontend` job (Node 22, npm cache on
+`frontend/package-lock.json`): `npm ci`, `npm run gen:api` plus
+`git diff --exit-code -- src/api/schema.d.ts`, `npm run lint`, `npm run build`.
+With the backend job (Prakash's pipeline suite on Python 3.11 and 3.13 plus
+the API /health check) this covers both builds. docs/TESTING.md updated.
+
+Validation: the workflow parses as YAML with jobs backend and frontend. The
+frontend steps were replayed locally (Node 22.14) in a clean copy of the
+committed `frontend/` from `git archive HEAD`: npm ci (0 vulnerabilities),
+gen:api with types unchanged, lint clean, build passed. Negative check:
+adding a value to the copy's openapi.json made the regenerated types differ
+(diff exit 1). The workflow itself has not run on GitHub (nothing pushed).
+
+Next action: Docker (item 2); push and PR only with explicit approval.
+
 ### Phase branches merged locally; hybrid_v2 offered in Search and compare - 2026-12-21
 
 User approved merging locally (no push). Merged into

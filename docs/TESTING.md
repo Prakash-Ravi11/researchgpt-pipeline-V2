@@ -57,8 +57,8 @@ pytest files confined to the ignored scratch directory.
 with Python 3.11 and 3.13. It runs on every push to `main`,
 `feature/evidence-pipeline-integration` and `rest-of-the-implementations`, on
 `chore/**`, `ci/**`, `feat/**` and `deploy/**` branches, on pull requests into
-`main` or `rest-of-the-implementations`, and on manual dispatch. Each job does
-the following:
+`main` or `rest-of-the-implementations`, and on manual dispatch. Each backend
+job does the following:
 
 1. Installs CPU PyTorch 2.8.0.
 2. Installs the project extras with `requirements-tested.txt`, plus the pinned
@@ -69,8 +69,15 @@ the following:
    `status: ok`.
 
 JUnit results are uploaded as a build artifact. The workflow needs no GPU,
-model weights, Ollama, Kaggle access or secrets. A frontend build job will be
-added when the product frontend lands in this repository.
+model weights, Ollama, Kaggle access or secrets.
+
+The frontend job builds `frontend/` with Node 22: `npm ci`, then `npm run
+gen:api` followed by `git diff --exit-code -- src/api/schema.d.ts` (fails if
+the generated API types are stale), `npm run lint` (oxlint) and `npm run build`
+(type-check and Vite build). `tests/test_openapi_contract.py` in the backend
+job already fails if `frontend/openapi.json` is stale, so a backend API change
+must be followed by `python -m api.openapi_export frontend/openapi.json` and
+`npm run gen:api`.
 
 ## Saved local validation checkpoints
 

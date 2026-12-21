@@ -1,4 +1,5 @@
-# Backend CI: the offline regression suite plus an API startup check.
+# CI: the backend offline regression suite plus an API startup check, and the
+# frontend build (lint, type-check, generated API types).
 # Runs for both contributors' branches and for PRs, so a change from either
 # side that breaks the other side's code fails here.
 # The suite needs no GPU, Ollama, model weights, Kaggle access or network
@@ -103,3 +104,36 @@ jobs:
           name: test-results-python-${{ matrix.python }}
           path: test-results/
           if-no-files-found: ignore
+
+  frontend:
+    # The React + TypeScript + Vite app in frontend/. The backend job's
+    # tests/test_openapi_contract.py already fails if frontend/openapi.json is
+    # stale; this job fails if the generated TypeScript types are stale too.
+    name: Frontend build (Node 22)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check generated API types match openapi.json
+        run: |
+          npm run gen:api
+          git diff --exit-code -- src/api/schema.d.ts
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type-check and build
+        run: npm run build
