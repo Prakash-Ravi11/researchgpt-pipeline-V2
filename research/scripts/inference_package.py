@@ -31,7 +31,7 @@ def export(args):
     context=relationship_context(retrieved,bundles)
     commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
     packet=minimal_packet(acquired.paper,chunks,bundles,context,code_commit=commit,scope='previously_inspected_development_source')
-    model=json.loads(Path('kaggle/models.json').read_text())[args.model]
+    model=json.loads(Path('research/kaggle/models.json').read_text())[args.model]
     runtime={'requested_model':model,'model_key':args.model,
         'quantization':{'method':'bitsandbytes_nf4','compute_dtype':'float16','double_quant':True},
         'generation':{'context_window':8192,'max_new_tokens':2048,'do_sample':False,'seed':42,'enable_thinking':False},
@@ -39,7 +39,7 @@ def export(args):
                                   'quantization':'Q4_K_M','decoder':'ollama_json_schema','num_ctx':8192,'num_predict':2048,
                                   'temperature':0,'seed':42,'max_candidates_per_field':1,'client_timeout_seconds':180}}
     if getattr(args,'environment_profile',None):
-        profile=json.loads(Path('kaggle/runtime-cu130.json').read_text(encoding='utf-8'))
+        profile=json.loads(Path('research/kaggle/runtime-cu130.json').read_text(encoding='utf-8'))
         requirements=Path(profile['requirements_file'])
         pins=dict(line.strip().split('==') for line in requirements.read_text().splitlines()
                   if line.strip() and not line.startswith('#'))
@@ -50,8 +50,8 @@ def export(args):
     manifest=create_input(args.output,packet,messages,runtime)
     # Portable code uses the same allowlist as the previous exporter; no input
     # corpus, secrets, checkpoints, databases or environments are archived.
-    files=[Path('pyproject.toml'),Path('docs/SOURCE_MANIFEST.json')]
-    for root in ('shared','pipeline','src','configs','kaggle','scripts'):
+    files=[Path('pyproject.toml'),Path('docs/SOURCE_MANIFEST.json'),Path('research/__init__.py')]
+    for root in ('shared','pipeline','src','configs','research/kaggle','research/scripts','research/configs'):
         files.extend(p for p in Path(root).rglob('*') if p.is_file() and p.suffix in ('.py','.json','.yaml','.txt','.toml','.md') and '__pycache__' not in p.parts)
     with zipfile.ZipFile(args.output/'code.zip','w',zipfile.ZIP_DEFLATED) as z:
         for path in sorted(set(files)):

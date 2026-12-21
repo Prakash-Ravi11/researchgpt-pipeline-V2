@@ -17,7 +17,7 @@ independent scientific validation and production readiness remain pending.
   cu130 overlay/profile diagnostics and regression-tested recovery tooling.
 
 Architecture and frontend integration details are in the
-[architecture](ARCHITECTURE.md) and [teammate contract](RETRIEVAL_INTEGRATION.md).
+[architecture](../../docs/ARCHITECTURE.md) and [teammate contract](../../docs/RETRIEVAL_INTEGRATION.md).
 
 ## Tests and evidence
 
@@ -26,8 +26,8 @@ The existing local checkpoint reports **173 passed, 0 failed, 0 skipped** in
 per-test records, the interpreter, command and dependency versions. Its scope
 includes deterministic replay, fixtures, injected CPU models, schema/host-gate
 checks, staging, diagnostics and API regressions. Independent scientific
-accuracy remains unmeasured. See the [saved test evidence](evidence/kaggle_recovery_tests.json)
-and [testing scope](TESTING.md).
+accuracy remains unmeasured. See the [saved test evidence](../evidence/kaggle_recovery_tests.json)
+and [testing scope](../../docs/TESTING.md).
 
 On 2026-11-15, a separate offline publication check executed the existing
 packaging/recovery/import tests and passed **30 tests**, with one existing
@@ -48,7 +48,7 @@ $env:RGPT_ALLOW_MODEL_DOWNLOAD = '0'
 
 This command records the existing local environment and ignored validation
 dependencies. A new checkout requires environment preparation as described in
-the [testing guide](TESTING.md). Publication checks also parsed all 100 tracked
+the [testing guide](../../docs/TESTING.md). Publication checks also parsed all 100 tracked
 Python files, 45 JSON files and the code cells in three tracked notebooks.
 
 ## Notebook and Kaggle status
@@ -71,7 +71,7 @@ The retained run02 generated 349 tokens/EOS and failed schema validation with
 12 violations across ten fields. Its failure is covered by small regression
 fixtures. Independent human review of the selected 41.8 tuple and proposed
 annotations remains pending. See the [recovery report](KAGGLE_RECOVERY_REPORT.md)
-and [selected tuple review](annotations/SELECTED_TUPLE_REVIEW.md).
+and [selected tuple review](../annotations/SELECTED_TUPLE_REVIEW.md).
 
 ## Publication review
 

@@ -45,8 +45,8 @@ def main():
         split='development_previously_inspected',redistribution_status='private_mount_requires_user_rights_review')])
     for name,value in [('packet.json',packet),('input-manifest.json',manifest)]:
         (args.output/name).write_text(json.dumps(value,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-    allowed=[Path('pyproject.toml'),Path('docs/SOURCE_MANIFEST.json')]
-    for root in ('shared','pipeline','src','configs','kaggle','scripts'):
+    allowed=[Path('pyproject.toml'),Path('docs/SOURCE_MANIFEST.json'),Path('research/__init__.py')]
+    for root in ('shared','pipeline','src','configs','research/kaggle','research/scripts','research/configs'):
         allowed += [x for x in Path(root).rglob('*') if x.is_file() and x.suffix in ('.py','.json','.yaml','.txt','.toml','.md')
                     and '__pycache__' not in x.parts]
     with zipfile.ZipFile(args.output/'code.zip','w',zipfile.ZIP_DEFLATED) as z:

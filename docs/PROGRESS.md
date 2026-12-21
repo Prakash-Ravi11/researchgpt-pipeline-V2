@@ -638,6 +638,85 @@ full suite passed 197 tests, created no `data/` directory, and every test
 kept the same `mocks_or_doubles` label. No model run, push, merge
 or PR. Next action: item 4, hybrid retriever and features integration for the
 product API.
+### Repository restructure: experiment code moved to research/ - 2026-12-10
+
+This completes the restructure on `chore/repo-restructure`. The previous
+commit, `8af4d54`, moved the documents. This step moved `kaggle/` to
+`research/kaggle/`, `scripts/` to `research/scripts/`, and
+`configs/accuracy_eval_v1.json` and `configs/six_paper_level2.json` to
+`research/configs/`. `research/` is now a Python package, so commands run as
+`python -m research.scripts.<name>` and `python -m research.kaggle.<name>`.
+The repository no longer has a top-level `kaggle` package that shadows the
+PyPI library of the same name. `configs/staging_config.yaml` and
+`docs/SOURCE_MANIFEST.json` stay where they were because code reads them by
+path. All notebooks, configs and the other unchanged modules are
+byte-identical renames.
+
+Code changes follow the move only. Import paths changed in the moved code and
+in five test files. The two exporters now archive `research/__init__.py`,
+`research/kaggle`, `research/scripts` and `research/configs`. In the CUDA 13
+runtime profile, `requirements_file` is now
+`research/kaggle/requirements-kaggle-cu130.txt`. `six_paper` resolves the
+repository root two levels up.
+
+Packages exported before this move (v2-v4) still archive the runner at
+top-level `kaggle/`. `research.scripts.build_recovery_notebook` now detects the
+layout from the archive's bootstrap member. For a legacy package, a one-off
+check built a synthetic package in `outputs/restructure-validation/scratch/`
+and rendered it with both generators. The notebook and cell instructions were
+identical to the output of the pre-move generator from `8af4d54`. Two new
+regression tests cover the legacy layout and an archive with no bootstrap
+module. The committed v2-v4 notebooks were not edited. Both Kaggle guides note
+which module paths apply to old and new packages.
+
+Commands, paths and links were updated in README, the current `docs/` files and
+the Kaggle guides. `research/README.md` maps old paths to new ones. Validation
+used the same Python 3.11.6 CPU environment as the previous entry. The full
+offline suite passed 190 tests after the move, then 192 after the two
+regression tests were added, in 28.01 s. Both runs had zero failures, errors or
+skips and the one existing Starlette/AnyIO warning. Nine moved entry points ran
+`--help` successfully. A code archive built from the exporters' file list
+contained 88 members and no reports, evidence or annotations. Imported from its
+extracted root, `research.kaggle.run_inference`, `environment`, `bootstrap` and
+`run_accuracy` all loaded. 103 Python files parse and `git diff --check` is
+clean. No live model, GPU, Kaggle run, push, merge or PR. Next action: review
+the branch, then start `ci/github-actions`.
+
+### Repository restructure: research record moved to research/ - 2026-12-10
+
+Branch `chore/repo-restructure`, created from `rest-of-the-implementations`
+at `915bf13`. The agreed scope was documentation only. Moved 16 dated reports
+from `docs/` to `research/reports/`, plus `docs/evidence/`,
+`docs/annotations/` and `docs/examples/` to `research/evidence/`,
+`research/annotations/` and `research/examples/`. In total, 55 tracked files
+moved with `git mv`. Of these, 54 are byte-identical renames. `REVIEW_STATUS.md`
+changed only in its relative links. `kaggle/`, `scripts/`, `configs/`, the
+service code, the tests and `docs/SOURCE_MANIFEST.json` did not move.
+Moving them would change imports, tests and the Kaggle code-package layout,
+so that is left for a separate step.
+
+Updated relative links and plain-text paths in the current documents:
+README, the remaining `docs/` files and `kaggle/*.md`. Changed the
+`scripts.record_tests` default output to `research/evidence/test_results.json`.
+This entry log, the moved reports, the evidence JSON and the committed
+notebooks keep their original path wording as history.
+`research/README.md` maps the original paths to the new ones.
+
+No `.venv` or `.venv-gpu` exists in this clone, and only Python 3.11.6 is
+installed. A fresh environment was created in
+`outputs/restructure-validation/venv`. It followed the
+[clean offline steps](TESTING.md#clean-windows-offline-regression-suite)
+but used `py -3.11` instead of 3.13.6, with CPU PyTorch 2.8.0+cpu,
+Transformers 4.55.2 and tokenizers 0.21.4. `pip check` passed. The full
+offline suite passed 190 tests in 41.21 s before the move and 190 tests in
+20.22 s after it. Both runs had zero failures, errors or skips and the one
+existing Starlette/AnyIO warning. JUnit files are in
+`outputs/restructure-validation/scratch/`. After the move, 102 tracked Python
+files parse and `git diff --check` is clean. The only relative Markdown links
+that do not resolve point to the ignored local files `data/live/document.pdf`
+and `outputs/semantic/attention-v7-page8.png`. Those links were the same before
+the move. No push, merge or PR. Next action: review this branch, then start
+`ci/github-actions`.
 
 ### Checkpoint isolation and clean test reproduction - 2026-12-09
 

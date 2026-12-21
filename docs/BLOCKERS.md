@@ -13,7 +13,7 @@ auto-extraction/venv failures and bind the prepared profile to the manifest.
 Clean Kaggle overlay/GPU NF4 preflight and corrected inference are NOT EXECUTED.
 Do not claim universal environment compatibility or independently verified
 scientific accuracy. Preserve/download01/02 before ending an ephemeral session.
-Exact next cells and stop conditions: docs/KAGGLE_RECOVERY_CELLS.md.
+Exact next cells and stop conditions: research/reports/KAGGLE_RECOVERY_CELLS.md.
 
 ## Qwen3 contract correction — current
 
@@ -27,7 +27,7 @@ The HF generation adapter now enforces the source-ID schema at token selection,
 with unchanged independent schema/provenance/numerical verification. 156 local
 tests and actual pinned-tokenizer checks pass. The corrected remote job remains
 NOT EXECUTED; no claim of a successful new model response. Independent human
-review is still pending. New private export/setup: kaggle/INFERENCE.md.
+review is still pending. New private export/setup: research/kaggle/INFERENCE.md.
 
 ## Semantic/offload current limits
 
@@ -40,8 +40,8 @@ benchmark relationships and merged cost cells abstain or retain raw fallback.
 
 Kaggle is NOT EXECUTED: the user confirmed no private notebook has been created
 or confirmed; no URL, identifier or individual input mount exists yet. The exact
-five-file upload checklist and unexecuted T4 notebook are in kaggle/INFERENCE.md
-and kaggle/semantic_inference.ipynb. Bootstrap discovers the actual mounted input
+five-file upload checklist and unexecuted T4 notebook are in research/kaggle/INFERENCE.md
+and research/kaggle/semantic_inference.ipynb. Bootstrap discovers the actual mounted input
 by its retained local manifest SHA. A legitimate private GPU session is needed
 for a live test; do not send credentials or publish source text publicly. Candidate remote
 installation/model execution remains unvalidated. No local expensive retry.
@@ -79,7 +79,7 @@ describe preserved historical profiles, including accuracy_v1's unresolved scope
   navigation and deployment. Backend contracts and synthetic API examples are
   ready; full application integration and scientific novelty remain unproved.
 
-See ACCURACY_REPORT.md for outcomes and kaggle/README.md for executable setup.
+See research/reports/ACCURACY_REPORT.md for outcomes and research/kaggle/README.md for executable setup.
 Earlier sprint limits below are historical and retained.
 
 ## Current sprint limits — 2026-11-07
@@ -114,7 +114,7 @@ for this run; no CPU model was loaded and no unrelated process was closed.
 
 ## Initial checkpoint blockers (historical)
 
-**Recovery update:** the OpenMP blocker is RESOLVED in isolated .venv-gpu. Real GPU BGE/Chroma and bounded actual-paper Qwen/evidence execution complete. See ENVIRONMENT.md and RECOVERY_REPORT.md. The old .venv remains unchanged.
+**Recovery update:** the OpenMP blocker is RESOLVED in isolated .venv-gpu. Real GPU BGE/Chroma and bounded actual-paper Qwen/evidence execution complete. See ENVIRONMENT.md and research/reports/RECOVERY_REPORT.md. The old .venv remains unchanged.
 
 - **Real BGE-M3 execution blocked by installed native runtime**: live paper acquisition and parsing succeeded, then importing torch terminated the process with OpenMP Error #15 (duplicate libiomp5md.dll). Confirmed with isolated `import torch` before other imports. Scoped `MKL_THREADING_LAYER=SEQUENTIAL` and process-local removal of conda PATH entries did not fix it. Two bounded fixes exhausted; no unsafe KMP_DUPLICATE_LIB_OK, package replacement, DLL deletion or global environment change applied. Continue deterministic/API/evaluation work. Need a clean compatible torch/native-library environment before full default-model E2E can be established.
 - **Semantic Scholar live metadata**: HTTP 429 for one paper lookup. arXiv fallback acquired the paper successfully; no repeated full-corpus experiment. Live S2 discovery success remains unverified.

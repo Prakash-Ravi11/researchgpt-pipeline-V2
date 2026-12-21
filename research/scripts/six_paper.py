@@ -25,8 +25,8 @@ from shared.schemas import ExtractedPaper, Paper
 from src.evidence.acquire import fetch
 
 
-ROOT = Path(__file__).resolve().parents[1]
-CORPUS = ROOT / "configs/six_paper_level2.json"
+ROOT = Path(__file__).resolve().parents[2]
+CORPUS = ROOT / "research/configs/six_paper_level2.json"
 OLLAMA_URL = "http://127.0.0.1:11434"
 OLLAMA_MODEL = "qwen2.5:7b"
 PROFILES = {

@@ -34,7 +34,7 @@ def main():
         from pipeline.extraction.clients import parse_object
         execution.update(torch_version=torch.__version__,torch_cuda=torch.version.cuda)
         if runtime.get('environment_profile'):
-            from kaggle.environment import verify_environment
+            from research.kaggle.environment import verify_environment
             execution['environment']=verify_environment(runtime['environment_profile'],torch,
                                                          os.environ.get('RGPT_OVERLAY_PATH'))
         if not torch.cuda.is_available():raise RuntimeError('requested GPU unavailable')

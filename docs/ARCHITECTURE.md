@@ -20,7 +20,7 @@ adapter exports external proposals; it does not silently promote them to
 trusted cells. Native JATS/LaTeX structures stay supported.
 
 High-capacity execution is separated into private, versioned parser/extractor
-jobs under kaggle/. Both remote model candidates consume a hashed matched
+jobs under research/kaggle/. Both remote model candidates consume a hashed matched
 packet; local replay applies the same host verifier. No credentials, public
 dataset transfer, distributed pooling or framework installation is implied by
 that interface. Remote execution remains unvalidated until actually run.

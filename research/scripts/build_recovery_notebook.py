@@ -7,6 +7,17 @@ import zipfile
 
 from pipeline.inference.packages import validate_input, digest
 
+# Packages exported before the research/ restructure (v2-v4) archive the runner
+# as top-level kaggle/; later packages archive it as research/kaggle/.
+RUNNER_LAYOUTS = (('research/kaggle/bootstrap.py', 'research.kaggle'), ('kaggle/bootstrap.py', 'kaggle'))
+
+
+def runner_layout(names):
+    for member, package in RUNNER_LAYOUTS:
+        if member in names:
+            return member, package
+    raise ValueError('code.zip contains no Kaggle bootstrap module')
+
 
 def render(input_root, attempt='03'):
     if not re.fullmatch(r'[0-9]{2,8}', attempt):
@@ -16,7 +27,8 @@ def render(input_root, attempt='03'):
     manifest, _, _, runtime = validate_input(root, sha)
     profile = runtime['environment_profile']
     with zipfile.ZipFile(root / 'code.zip') as archive:
-        bootstrap = archive.read('kaggle/bootstrap.py').decode('utf-8')
+        bootstrap_member, runner = runner_layout(archive.namelist())
+        bootstrap = archive.read(bootstrap_member).decode('utf-8')
         requirements = archive.read(profile['requirements_file'])
         if digest(requirements) != profile['requirements_sha256']:
             raise ValueError('archived overlay requirements differ from runtime')
@@ -84,7 +96,7 @@ def render(input_root, attempt='03'):
          "    rgpt_overlay.mkdir()\n"
          "    rgpt_setup_run([str(rgpt_python),'-m','pip','install','--index-url','https://pypi.org/simple','--target',str(rgpt_overlay),\n"
          "                    '--no-deps','--only-binary=:all:','--no-compile','-r',str(rgpt_requirements)])\n"
-         "    rgpt_setup_run([str(rgpt_python),'-m','kaggle.environment','--runtime',str(rgpt_input/'runtime.json'),'--overlay',str(rgpt_overlay),\n"
+         "    rgpt_setup_run([str(rgpt_python),'-m','" + runner + ".environment','--runtime',str(rgpt_input/'runtime.json'),'--overlay',str(rgpt_overlay),\n"
          "                    '--device',str(rgpt_physical_device),'--report',str(rgpt_environment_report)])\n"
          "    rgpt_preflight = json.loads(rgpt_environment_report.read_text())\n"
          "    if rgpt_preflight['status']!='READY': raise RuntimeError('GPU/dependency preflight failed')\n"
@@ -104,7 +116,7 @@ def render(input_root, attempt='03'):
          "if rgpt_result.exists(): raise FileExistsError('Preserve existing inference artifacts; do not rerun/overwrite')\n"
          "rgpt_setup = json.loads(rgpt_setup_path.read_text())\n"
          "if rgpt_setup['status']!='READY' or rgpt_setup['input_manifest_sha256']!=rgpt_expected_sha: raise RuntimeError('Matching setup is not READY')\n"
-         "rgpt_command = [str(rgpt_python),'-m','kaggle.run_inference','--input',str(rgpt_input),'--expected-input-sha256',rgpt_expected_sha,\n"
+         "rgpt_command = [str(rgpt_python),'-m','" + runner + ".run_inference','--input',str(rgpt_input),'--expected-input-sha256',rgpt_expected_sha,\n"
          "                '--device',str(rgpt_physical_device),'--output',str(rgpt_result)]\n"
          "rgpt_run = subprocess.run(rgpt_command,cwd=rgpt_code,env=rgpt_child_env,check=False)\n"
          "print(json.dumps({'runner_exit_code':rgpt_run.returncode,'result_directory':str(rgpt_result)}))\n"

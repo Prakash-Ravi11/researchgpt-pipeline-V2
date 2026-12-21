@@ -2,11 +2,13 @@
 
 A single FastAPI backend integrating the audited research acquisition, structural parsing, provenance chunking and abstaining evidence gate with shared contracts, isolated Chroma collections and optional hybrid retrieval.
 
-**Development review checkpoint, 2026-11-15.** The saved local checkpoint reports **173 tests passing**, with 0 failures/skips and one dependency warning. A separate offline publication check passed 30 packaging/import regression cases. Clean Kaggle end-to-end inference, independent scientific validation and production readiness remain pending. Review scope, executed checks and remaining tasks are recorded in [the teammate review status](docs/REVIEW_STATUS.md).
+**Development review checkpoint, 2026-11-15.** The saved local checkpoint reports **173 tests passing**, with 0 failures/skips and one dependency warning. A separate offline publication check passed 30 packaging/import regression cases. Clean Kaggle end-to-end inference, independent scientific validation and production readiness remain pending. Review scope, executed checks and remaining tasks are recorded in [the teammate review status](research/reports/REVIEW_STATUS.md).
 
-The retained second Kaggle run generated 349 tokens/EOS and failed schema validation with 12 violations across 10 fields. The schema-constrained adapter, v4 ZIP/bin staging, cu130 dependency overlay and preflight diagnostics have local regression coverage. The source-backed 41.8 tuple remains `needs_human_review`. The committed notebooks are experimental templates. Later experimental/audited notebook changes require repository review and tests before integration, followed by clean Kaggle validation. See the [saved recovery report](docs/KAGGLE_RECOVERY_REPORT.md), [recovery cells](docs/KAGGLE_RECOVERY_CELLS.md), [private setup](kaggle/INFERENCE.md) and [teammate contract](docs/RETRIEVAL_INTEGRATION.md).
+The retained second Kaggle run generated 349 tokens/EOS and failed schema validation with 12 violations across 10 fields. The schema-constrained adapter, v4 ZIP/bin staging, cu130 dependency overlay and preflight diagnostics have local regression coverage. The source-backed 41.8 tuple remains `needs_human_review`. The committed notebooks are experimental templates. Later experimental/audited notebook changes require repository review and tests before integration, followed by clean Kaggle validation. See the [saved recovery report](research/reports/KAGGLE_RECOVERY_REPORT.md), [recovery cells](research/reports/KAGGLE_RECOVERY_CELLS.md), [private setup](research/kaggle/INFERENCE.md) and [teammate contract](docs/RETRIEVAL_INTEGRATION.md).
 
-Read [progress](docs/PROGRESS.md), [audit](docs/INTEGRATION_AUDIT.md), [blockers](docs/BLOCKERS.md), [diagnostics](docs/DIAGNOSTIC_TRACE.md) and [evaluation](docs/EVALUATION.md). Source attribution and exact hashes are in [SOURCE_MANIFEST.json](docs/SOURCE_MANIFEST.json).
+Read [progress](docs/PROGRESS.md), [audit](research/reports/INTEGRATION_AUDIT.md), [blockers](docs/BLOCKERS.md), [diagnostics](research/reports/DIAGNOSTIC_TRACE.md) and [evaluation](research/reports/EVALUATION.md). Source attribution and exact hashes are in [SOURCE_MANIFEST.json](docs/SOURCE_MANIFEST.json).
+
+Layout: the service is in `api/`, `pipeline/`, `shared/` and `src/`, with tests in `tests/` and current documentation in `docs/`. Experiments, Kaggle runners, scripts, reports and saved evidence are in [`research/`](research/README.md).
 
 ## Setup
 
@@ -53,14 +55,14 @@ The frontend is a separate React + TypeScript + Vite app that calls this API ove
 ## Verification
 
 The six-paper runner uses the predecessor's ordered Level 2 selection in
-`configs/six_paper_level2.json`. It acquires current sources, checkpoints each
+`research/configs/six_paper_level2.json`. It acquires current sources, checkpoints each
 paper and writes the six V2 records under `outputs/six-paper/<run-id>/`.
 The matching index lives under `data/six-paper/<run-id>/chroma/`.
 Use the existing `.venv-gpu`, cached BGE-M3 and local Ollama model.
 
 ```powershell
-& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m scripts.six_paper --run-id my-level2-run --device cuda
-& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m scripts.six_paper --run-id my-level2-run --device cuda --verify
+& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m research.scripts.six_paper --run-id my-level2-run --device cuda
+& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m research.scripts.six_paper --run-id my-level2-run --device cuda --verify
 ```
 
 For an interrupted run, repeat the first command with `--resume` and the same
@@ -69,8 +71,8 @@ hashes, stage outcomes and the results of reopening and querying the index.
 
 ```powershell
 .venv\Scripts\python.exe -B -m pytest -p no:cacheprovider tests -q --junitxml=outputs/pytest.xml
-.venv\Scripts\python.exe -B -m scripts.record_tests outputs/pytest.xml
-.venv\Scripts\python.exe -B -m scripts.evaluate --output outputs/fixture_evaluation.json
+.venv\Scripts\python.exe -B -m research.scripts.record_tests outputs/pytest.xml
+.venv\Scripts\python.exe -B -m research.scripts.evaluate --output outputs/fixture_evaluation.json
 ```
 
 Tests include real generated-PDF parsing, synthetic JATS/LaTeX, real Chroma/BM25 and explicitly recorded encoder/model/reranker doubles. Windows managed sandbox permissions may require test execution outside the sandbox; see TESTING.md. The four-arm harness uses frozen synthetic annotations and deterministic candidate replay, **not real dense/model accuracy**. It marks missing hybrid dependencies unavailable rather than substituting another configuration.
@@ -78,9 +80,9 @@ Tests include real generated-PDF parsing, synthetic JATS/LaTeX, real Chroma/BM25
 Optional bounded live checks (network/model required):
 
 ```powershell
-.venv\Scripts\python.exe -B -m scripts.smoke_live
-.venv\Scripts\python.exe -B -m scripts.smoke_live --model
-.venv\Scripts\python.exe -B -m scripts.smoke_llm --name local_fixture_check
+.venv\Scripts\python.exe -B -m research.scripts.smoke_live
+.venv\Scripts\python.exe -B -m research.scripts.smoke_live --model
+.venv\Scripts\python.exe -B -m research.scripts.smoke_llm --name local_fixture_check
 ```
 
 Generated documents, indexes and raw outputs stay in ignored `data/` or `outputs/`. Do not rerun the original 60-paper experiment without approval. No frontend, authentication, Docker, deployment, synthesis/export system or entire teammate app was migrated.

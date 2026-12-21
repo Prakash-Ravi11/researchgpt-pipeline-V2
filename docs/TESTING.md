@@ -55,7 +55,7 @@ pytest files confined to the ignored scratch directory.
 
 Saved Kaggle recovery: **173 passed**,0 failed/skipped,24.61s, one existing
 dependency deprecation warning. Exact executed interpreter/command/per-test
-scope is docs/evidence/kaggle_recovery_tests.json. Actual1583-byte raw response
+scope is research/evidence/kaggle_recovery_tests.json. Actual1583-byte raw response
 and exact schema replay yield12 expected validation errors across10 fields;
 actual failed archive import is rejected. CPU regressions include .bin transport
 integrity/staging/path safety, retained manifests, runtime/dependency guards,
@@ -71,7 +71,7 @@ $env:PYTHONPATH = (Resolve-Path outputs/qwen-contract/validation-deps).Path
 
 Qwen3 contract correction (2026-11-09): one complete suite **156 passed**,0
 failed/skipped,47.31s, one dependency warning. Exact interpreter/command and
-per-test results: docs/evidence/qwen_contract_tests.json. New tests use the real
+per-test results: research/evidence/qwen_contract_tests.json. New tests use the real
 pinned decoder, a character-tokenizer double, an injected CPU runner model,
 the exact user-reported metrics excerpt and the existing source-backed gate
 fixture. No Qwen model weights/inference or independent gold claim.
@@ -90,14 +90,14 @@ $env:PYTHONPATH = (Resolve-Path outputs/qwen-contract/validation-deps).Path
 ```
 
 New environments can install the inference extra (or the two decoder pins from
-kaggle/requirements-extraction.txt) in isolation before these tests.
+research/kaggle/requirements-extraction.txt) in isolation before these tests.
 
 Private-notebook handoff validation: .venv-gpu Python 3.13.6 parsed all 6 code
-cells in kaggle/semantic_inference.ipynb, confirmed empty execution counts/outputs,
+cells in research/kaggle/semantic_inference.ipynb, confirmed empty execution counts/outputs,
 and executed configuration/bootstrap against a temporary copy of the actual
 five-file package. Input discovery, retained SHA validation and code extraction
 passed; missing/duplicate matching manifests were rejected. Evidence:
-docs/evidence/kaggle_notebook_validation.json. Remote installation, GPU preflight,
+research/evidence/kaggle_notebook_validation.json. Remote installation, GPU preflight,
 model loading/generation and download remain NOT EXECUTED. No full-suite or
 evaluation repeat was needed for this notebook/documentation handoff.
 
@@ -108,26 +108,26 @@ JUnit is under outputs/semantic; compact per-test evidence is semantic_tests.jso
 and semantic_scope_tests.json. Frozen A/B/C/D metrics/hashes are unchanged.
 Controlled actual-source API and registered-import fixtures pass without real
 model generation. No new expensive local inference or live Kaggle run. Human
-review remains pending. See SEMANTIC_OFFLOAD_REPORT.md for exact distinctions.
+review remains pending. See research/reports/SEMANTIC_OFFLOAD_REPORT.md for exact distinctions.
 
 Accuracy-v1: one110-test consolidation passed (8.85s), then20 overlapping
 targeted post-fix checks passed (5.21s), with a separate3-test timeout/lifecycle
 check (4.67s). All use the exact .venv-gpu interpreter; no second full suite.
 Evidence: accuracy_tests.json, accuracy_targeted_tests.json and
-accuracy_timeout_tests.json under docs/evidence. New physical PDFs and selector
+accuracy_timeout_tests.json under research/evidence. New physical PDFs and selector
 fixtures are synthetic; they do not supply independent scientific gold.
 Actual GPU/API source processing reaches a Qwen ReadTimeout, not a completed
-prediction set. See ACCURACY_REPORT.md; earlier test reports below are retained.
+prediction set. See research/reports/ACCURACY_REPORT.md; earlier test reports below are retained.
 
 Current sprint: `.venv-gpu/Scripts/python.exe -X utf8 -B -m pytest -p
 no:cacheprovider tests -q --tb=short --junitxml=outputs/sprint/final-pytest.xml`
 executed once after engineering consolidation: **94 passed**,0 failed/skipped,
 one dependency deprecation warning,7.11s. Per-test evidence is
-`docs/evidence/sprint_tests.json`. Historical reports below are preserved.
+`research/evidence/sprint_tests.json`. Historical reports below are preserved.
 The single actual GPU run is separate from pytest; it completes with10
-withheld candidates and zero verified numerical tuples. See SPRINT_REPORT.md.
+withheld candidates and zero verified numerical tuples. See research/reports/SPRINT_REPORT.md.
 
-Full executed command and every test's PASS/FAIL, category, duration and mock/double usage are in `docs/evidence/test_results.json`, generated from actual JUnit XML. Environment versions are embedded in that artifact and direct pins in `requirements-tested.txt`. Source SHA attribution is in SOURCE_MANIFEST.json.
+Full executed command and every test's PASS/FAIL, category, duration and mock/double usage are in `research/evidence/test_results.json`, generated from actual JUnit XML. Environment versions are embedded in that artifact and direct pins in `requirements-tested.txt`. Source SHA attribution is in SOURCE_MANIFEST.json.
 
 | Test file | Classification | Inputs/dependencies | Mocks / limits |
 |---|---|---|---|
@@ -148,10 +148,10 @@ Managed Windows sandbox creates inaccessible mode-0700 pytest/temp-package direc
 Other executed checks:
 
 - Real `uvicorn api.main:app --host 127.0.0.1 --port 8000` startup; actual HTTP health/OpenAPI 200; invalid-content response ACQUISITION_FAILED; missing job 404. Server was stopped after checks. No frontend/browser user flow was migrated.
-- Real arXiv acquisition/parsing via `scripts.smoke_live --model`; metadata 429 fallback successful; full-model boundary failed on torch native import. Treat as INTEGRATION acquisition/parsing success plus failed END-TO-END attempt, never successful E2E.
-- `scripts.smoke_llm` and constrained follow-up: actual local Qwen on synthetic source text, no retrieval, actual token counters; full outputs and host verification saved in docs/evidence. No independently annotated extraction-accuracy claims.
-- `scripts.evaluate`: four implemented fixture/replay configurations; scoring frozen in commit 4e07561 before execution. Large corpus/model experiment not run.
+- Real arXiv acquisition/parsing via `research.scripts.smoke_live --model`; metadata 429 fallback successful; full-model boundary failed on torch native import. Treat as INTEGRATION acquisition/parsing success plus failed END-TO-END attempt, never successful E2E.
+- `research.scripts.smoke_llm` and constrained follow-up: actual local Qwen on synthetic source text, no retrieval, actual token counters; full outputs and host verification saved in research/evidence. No independently annotated extraction-accuracy claims.
+- `research.scripts.evaluate`: four implemented fixture/replay configurations; scoring frozen in commit 4e07561 before execution. Large corpus/model experiment not run.
 
 ## Recovered environment checkpoint
 
-The exact .venv-gpu CPython 3.13.6 interpreter passed 75 tests, 0 failures/skips, one Starlette/AnyIO deprecation warning, in 4.16s. Recovery metadata is separate in docs/evidence/recovery_tests.json; the original 70-test report is preserved. New lifecycle, raw-response, optional-candidate-budget and UTF-8-source regressions failed before their changes and pass afterwards. Actual GPU BGE/Chroma/Qwen execution is outside pytest and recorded separately, with no mock/replay classification. No warning-only dependency upgrade was made.
+The exact .venv-gpu CPython 3.13.6 interpreter passed 75 tests, 0 failures/skips, one Starlette/AnyIO deprecation warning, in 4.16s. Recovery metadata is separate in research/evidence/recovery_tests.json; the original 70-test report is preserved. New lifecycle, raw-response, optional-candidate-budget and UTF-8-source regressions failed before their changes and pass afterwards. Actual GPU BGE/Chroma/Qwen execution is outside pytest and recorded separately, with no mock/replay classification. No warning-only dependency upgrade was made.

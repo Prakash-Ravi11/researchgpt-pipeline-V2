@@ -28,9 +28,9 @@ def main():
         # Same documented smoke and real encoder, only database/project are
         # redirected to new storage to avoid touching existing collections.
         probes["documented_smoke_isolated_index"] = (
-            "from scripts import smoke_live as s; original=s.ChromaIndex; "
+            "from research.scripts import smoke_live as s; original=s.ChromaIndex; "
             f"s.ChromaIndex=lambda project_id,path,encoder: original({project!r},{str(path)!r},encoder); "
-            "import sys; sys.argv=['scripts.smoke_live','--model']; s.main()")
+            "import sys; sys.argv=['research.scripts.smoke_live','--model']; s.main()")
         report["isolated_reproduction_project"] = project
     for name, code in probes.items():
         result = subprocess.run([str(args.interpreter.resolve()), "-B", "-c", code],

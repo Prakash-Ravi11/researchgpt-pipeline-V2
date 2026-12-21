@@ -1,6 +1,6 @@
 """Controlled four-arm fixture/replay evaluation, no dense-model accuracy claim.
 
-python -m scripts.evaluate --output outputs/fixture_evaluation.json
+python -m research.scripts.evaluate --output outputs/fixture_evaluation.json
 Working hybrid dependency is required for B/D; never silently substitutes A/C.
 """
 import argparse
