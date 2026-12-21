@@ -197,7 +197,9 @@ export interface paths {
          * Retry Failed
          * @description Queue again every paper whose newest job failed, with the same request.
          *
-         *     Earlier jobs stay as history; the review shows the newest job per paper.
+         *     Papers the user cancelled are not failures and are left alone, unless
+         *     cancelled=true, which re-queues only those. Earlier jobs stay as history;
+         *     the review shows the newest job per paper.
          */
         post: operations["retry_failed_api_projects__project_id__retry_failed_post"];
         delete?: never;
@@ -1295,7 +1297,10 @@ export interface operations {
     };
     retry_failed_api_projects__project_id__retry_failed_post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Re-queue papers cancelled by the user instead of papers that failed */
+                cancelled?: boolean;
+            };
             header?: never;
             path: {
                 project_id: string;

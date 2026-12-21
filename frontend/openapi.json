@@ -2145,7 +2145,7 @@
     },
     "/api/projects/{project_id}/retry-failed": {
       "post": {
-        "description": "Queue again every paper whose newest job failed, with the same request.\n\nEarlier jobs stay as history; the review shows the newest job per paper.",
+        "description": "Queue again every paper whose newest job failed, with the same request.\n\nPapers the user cancelled are not failures and are left alone, unless\ncancelled=true, which re-queues only those. Earlier jobs stay as history;\nthe review shows the newest job per paper.",
         "operationId": "retry_failed_api_projects__project_id__retry_failed_post",
         "parameters": [
           {
@@ -2155,6 +2155,18 @@
             "schema": {
               "title": "Project Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "Re-queue papers cancelled by the user instead of papers that failed",
+            "in": "query",
+            "name": "cancelled",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Re-queue papers cancelled by the user instead of papers that failed",
+              "title": "Cancelled",
+              "type": "boolean"
             }
           }
         ],

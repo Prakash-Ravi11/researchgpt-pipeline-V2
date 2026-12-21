@@ -34,6 +34,7 @@ th, td { text-align: left; border-bottom: 1px solid #eee; padding: 6px; vertical
 .chip-complete { background: #dff3e4; color: #135c2a; }
 .chip-partial { background: #fdf1d8; color: #7a5200; }
 .chip-failed { background: #fbe3e3; color: #8a1c1c; }
+.chip-cancelled { background: #eee; color: #555; }
 .table-scroll { overflow-x: auto; }
 table.review { min-width: 1900px; }
 table.review td { width: 180px; }

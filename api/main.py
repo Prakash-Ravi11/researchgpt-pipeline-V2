@@ -27,7 +27,7 @@ from shared.schemas import Chunk, ExtractedPaper, Job, Paper
 from pipeline.inference.packages import TrustedInputStore,PackageError,unpack_result,import_result
 from api.review import FINISHED, CancelResponse, RetryResponse, Review, ProjectSummary, build_review, current_records, download_name, render_docx, render_markdown
 from api.discovery import SELECTION_METHOD, BasePaperFinder, describe_discovery_error
-from api.jobs import JobStore, JobWorker, QueueFull, current_job_id
+from api.jobs import CANCELLED, JobStore, JobWorker, QueueFull, current_job_id
 
 
 QuoteMatching = Literal["strict_v1", "linebreak_hyphen_v1", "linebreak_hyphen_refs_v1", "quote_relocation_v1"]
@@ -368,15 +368,18 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
         return CancelResponse(project_id=project_id, cancelled=job_store.cancel_queued(project_id))
 
     @app.post("/api/projects/{project_id}/retry-failed", response_model=RetryResponse, status_code=202)
-    def retry_failed(project_id: str):
+    def retry_failed(project_id: str, cancelled: bool = Query(
+            default=False, description="Re-queue papers cancelled by the user instead of papers that failed")):
         """Queue again every paper whose newest job failed, with the same request.
 
-        Earlier jobs stay as history; the review shows the newest job per paper."""
+        Papers the user cancelled are not failures and are left alone, unless
+        cancelled=true, which re-queues only those. Earlier jobs stay as history;
+        the review shows the newest job per paper."""
         latest = {paper_id: {**entry["record"], "request": ProcessRequest.model_validate_json(entry["record"]["request_json"])}
                   for paper_id, entry in current_records(job_store.project_records(project_id)).items()}
         response = RetryResponse(project_id=project_id, job_ids=[])
         for record in latest.values():
-            if record["status"] != "FAILED":
+            if record["status"] != "FAILED" or (record["error"] == CANCELLED) != cancelled:
                 continue
             if record["request"].representation is not None:
                 response.skipped_uploads += 1

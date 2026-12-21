@@ -1,10 +1,15 @@
 import { useState } from 'react'
 import { api, errorMessage, stepLabel, type Review } from './api/client'
 
-const STATES = ['QUEUED', 'RUNNING', 'COMPLETE', 'PARTIAL', 'FAILED'] as const
+// CANCELLED is shown apart from FAILED: the backend stores a cancelled paper as
+// FAILED with error cancelled_by_user, but it is the user's choice, not a failure.
+const STATES = ['QUEUED', 'RUNNING', 'COMPLETE', 'PARTIAL', 'FAILED', 'CANCELLED'] as const
+const CANCELLED_ERROR = 'cancelled_by_user'
+const shownStatus = (p: Review['papers'][number]) =>
+  p.job_status === 'FAILED' && p.job_error === CANCELLED_ERROR ? 'CANCELLED' : p.job_status
 
 export function ProgressPanel({ review, onChanged }: { review: Review; onChanged: () => void }) {
-  const counts = Object.fromEntries(STATES.map(s => [s, review.papers.filter(p => p.job_status === s).length]))
+  const counts = Object.fromEntries(STATES.map(s => [s, review.papers.filter(p => shownStatus(p) === s).length]))
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
@@ -22,11 +27,11 @@ export function ProgressPanel({ review, onChanged }: { review: Review; onChanged
     } finally { setBusy(false); setConfirming(false) }
   }
 
-  async function retryFailed() {
+  async function retryFailed(cancelled: boolean) {
     setBusy(true); setMessage(null)
     try {
       const { data, error } = await api.POST('/api/projects/{project_id}/retry-failed', {
-        params: { path: { project_id: review.project_id } },
+        params: { path: { project_id: review.project_id }, query: { cancelled } },
       })
       if (!data) { setMessage(errorMessage(error)); return }
       const notes = [
@@ -40,7 +45,7 @@ export function ProgressPanel({ review, onChanged }: { review: Review; onChanged
     } finally { setBusy(false) }
   }
   const total = review.papers.length
-  const done = counts.COMPLETE + counts.PARTIAL + counts.FAILED
+  const done = counts.COMPLETE + counts.PARTIAL + counts.FAILED + counts.CANCELLED
   const percent = total ? Math.round((done / total) * 100) : 0
 
   return (
@@ -53,9 +58,12 @@ export function ProgressPanel({ review, onChanged }: { review: Review; onChanged
       <ul className="chips">
         {STATES.map(s => <li key={s} className={`chip chip-${s.toLowerCase()}`}>{s.toLowerCase()} {counts[s]}</li>)}
       </ul>
-      {counts.FAILED > 0 && (
+      {(counts.FAILED > 0 || counts.CANCELLED > 0) && (
         <div className="cancel-row">
-          <button type="button" disabled={busy} onClick={retryFailed}>Retry {counts.FAILED} failed</button>
+          {counts.FAILED > 0 &&
+            <button type="button" disabled={busy} onClick={() => retryFailed(false)}>Retry {counts.FAILED} failed</button>}
+          {counts.CANCELLED > 0 &&
+            <button type="button" disabled={busy} onClick={() => retryFailed(true)}>Re-queue {counts.CANCELLED} cancelled</button>}
         </div>
       )}
       {counts.QUEUED > 0 && (
@@ -79,10 +87,10 @@ export function ProgressPanel({ review, onChanged }: { review: Review; onChanged
               <td>{p.paper.title || p.paper.paper_id}</td>
               <td>{p.retrieval}</td>
               <td>
-                <span className={`chip chip-${p.job_status.toLowerCase()}`}>{p.job_status.toLowerCase()}</span>
+                <span className={`chip chip-${shownStatus(p).toLowerCase()}`}>{shownStatus(p).toLowerCase()}</span>
                 {stepLabel(p) && <div className="muted step">{stepLabel(p)}</div>}
               </td>
-              <td>{p.job_error === 'cancelled_by_user' ? 'cancelled' : p.job_error ?? (p.extraction_status ? `${p.extraction_status} · ${p.acquisition_status}` : '')}</td>
+              <td>{p.job_error === CANCELLED_ERROR ? 'cancelled' : p.job_error ?? (p.extraction_status ? `${p.extraction_status} · ${p.acquisition_status}` : '')}</td>
             </tr>
           ))}
         </tbody>

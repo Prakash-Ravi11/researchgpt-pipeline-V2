@@ -1,5 +1,32 @@
 # Progress
 
+### Retry no longer re-queues cancelled papers; search survives tab switches - 2026-12-21
+
+Seen in the Docker app: a running Search and compare vanished from the page
+when switching tabs (the panel unmounted; the request still finished and
+queued the papers), so the user searched three times (30 papers). Then
+Cancel queued / Retry failed / Cancel queued / Retry failed / Cancel queued in
+my-review turned 20 papers into 58 jobs, because Retry treated
+`cancelled_by_user` as a failure.
+
+Changes:
+- `56947f0`: ComparePanel stays mounted (hidden) across tabs; other tabs show
+  "Still finding base papers for ..." while a search runs; a result shows only
+  for the project it was made for.
+- `POST /api/projects/{id}/retry-failed` skips cancelled papers;
+  `?cancelled=true` re-queues only those. Progress shows "cancelled"
+  separately (chip, count, row) with "Retry N failed" and "Re-queue N
+  cancelled".
+- Test fix: test_retry_failed_requeues_the_newest_failed_job_per_paper
+  asserted the re-queued job was still QUEUED, but retrying wakes the worker;
+  under CPU load (Docker running Qwen) it failed 6 of 15 runs. It now asserts
+  the new job instead of its momentary status; 15 of 15 passed.
+
+Validation: new test (failed retried, cancelled untouched by Retry, re-queued
+only on request). Full suite 258 passed twice. Frontend build and lint clean;
+OpenAPI and types regenerated. At the user's request the 10 queued sfsf papers
+were cancelled through the Docker API (cancelled: 10). Not clicked in a browser.
+
 ### Docker: backend + web app containers - 2026-12-21
 
 Branch `deploy/docker`, created from `feat/frontend-integration` at `4490718`

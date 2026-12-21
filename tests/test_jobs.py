@@ -260,14 +260,40 @@ def test_retry_failed_requeues_the_newest_failed_job_per_paper(tmp_path):
         store.enqueue(Job(job_id=job_id, project_id="p"), request(pid, **extra), b"%PDF" if extra.get("representation") else None)
         store.claim_next()
         store.finish(job_id, status)
-    client = TestClient(create_app(lambda req: None, job_db=db))   # no lifespan: the worker stays idle
+    # No lifespan, but retrying wakes the worker, which may already be running
+    # (and failing) the new job: assert the new job, not its momentary status.
+    client = TestClient(create_app(lambda req: None, job_db=db))
     response = client.post("/api/projects/p/retry-failed")
     body = response.json()
     assert response.status_code == 202 and len(body["job_ids"]) == 1 and body["skipped_uploads"] == 1
     retried = store.get(body["job_ids"][0])
-    assert retried.status == "QUEUED" and retried.project_id == "p"
+    assert retried.job_id not in ("a-old", "a-new", "b", "c") and retried.project_id == "p"
     with sqlite3.connect(db) as conn:
         stored = json.loads(conn.execute("SELECT request_json FROM jobs WHERE job_id=?", (retried.job_id,)).fetchone()[0])
     assert stored["paper"]["paper_id"] == "B" and stored["retrieval"] == "hybrid"
     assert store.get("b").status == "FAILED"                        # history kept
     assert client.post("/api/projects/none/retry-failed").json()["job_ids"] == []
+
+
+@pytest.mark.integration
+def test_retry_leaves_cancelled_papers_alone_and_requeues_them_only_on_request(tmp_path):
+    db = tmp_path / "jobs.sqlite3"
+    store = JobStore(db)
+    for pid in ("A", "B"):
+        store.enqueue(Job(job_id=pid.lower(), project_id="p"), json.dumps({"project_id": "p", "paper": {"paper_id": pid}}), None)
+    store.claim_next()
+    store.finish("a", "FAILED", error="ReadTimeout")              # a real failure
+    assert store.cancel_queued("p") == 1                          # B cancelled by the user
+    client = TestClient(create_app(lambda req: None, job_db=db))
+    paper_of = lambda job_id: json.loads(sqlite3.connect(db).execute(
+        "SELECT request_json FROM jobs WHERE job_id=?", (job_id,)).fetchone()[0])["paper"]["paper_id"]
+
+    failed = client.post("/api/projects/p/retry-failed").json()["job_ids"]
+    assert [paper_of(j) for j in failed] == ["A"]
+    # Pressed again, Retry still never picks up B. (A may have failed again by
+    # now: retrying wakes the worker and this test's pipeline factory fails.)
+    again = client.post("/api/projects/p/retry-failed").json()["job_ids"]
+    assert "B" not in [paper_of(j) for j in again]
+    cancelled = client.post("/api/projects/p/retry-failed?cancelled=true").json()["job_ids"]
+    assert [paper_of(j) for j in cancelled] == ["B"]
+    assert client.post("/api/projects/p/retry-failed?cancelled=true").json()["job_ids"] == []
