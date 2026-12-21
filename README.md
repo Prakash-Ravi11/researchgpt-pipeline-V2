@@ -52,6 +52,31 @@ Hosted compatible chat endpoints are supported by setting `RGPT_LLM_PROVIDER=hos
 
 The frontend is a separate React + TypeScript + Vite app that calls this API over HTTP. CORS allows the Vite dev server (`http://localhost:5173` and `http://127.0.0.1:5173`) by default. Set `RGPT_CORS_ORIGINS` to a comma-separated list of exact origins to change it, or to an empty string to disable CORS. `*` is rejected. Credentials are not allowed, and only GET/POST with a `Content-Type` header are permitted. The OpenAPI schema at `/openapi.json` is the contract for generating frontend types. The starter app is in `frontend/`; see `frontend/README.md`.
 
+## Docker
+
+`compose.yaml` runs the API and the web app; Qwen stays in Ollama.
+
+```bash
+ollama pull qwen2.5:7b          # once, on this computer
+docker-compose up --build -d    # or: docker compose up --build -d
+# open http://localhost:8080
+```
+
+- `frontend`: the Vite build served by nginx on port `RGPT_WEB_PORT` (default
+  8080). nginx proxies `/api` and `/health` to the backend, so there is one
+  origin and no CORS.
+- `backend`: FastAPI on CPU, not published to the host. Jobs and the Chroma
+  index are kept in the `rgpt-data` volume, separate from a local dev
+  backend's `./data` (two backends must never share one job database).
+- BGE-M3 is not downloaded in the container: the host's Hugging Face cache
+  (`HF_CACHE_DIR`, default `~/.cache/huggingface`) is mounted read-only and
+  must already hold `BAAI/bge-m3`.
+- Ollama: by default the host's (`host.docker.internal:11434`). To run it in a
+  container: `RGPT_OLLAMA_URL=http://ollama:11434 docker-compose --profile ollama up --build -d`,
+  then `docker-compose exec ollama ollama pull qwen2.5:7b` (about 4.7 GB).
+- Passed through when set: `OPENALEX_API_KEY`, `RGPT_LLM_MODEL`,
+  `RGPT_LLM_TIMEOUT`.
+
 ## Verification
 
 The six-paper runner uses the predecessor's ordered Level 2 selection in

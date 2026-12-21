@@ -1,5 +1,40 @@
 # Progress
 
+### Docker: backend + web app containers - 2026-12-21
+
+Branch `deploy/docker`, created from `feat/frontend-integration` at `4490718`
+(user-approved exception: the rule says deploy/* starts from
+rest-of-the-implementations, which lacks the frontend). Scope chosen by the
+user: backend and frontend in containers, Ollama on the host by default and
+optional as a compose profile.
+
+Files: `docker/backend.Dockerfile` (python:3.11-slim, CPU torch 2.8.0, runtime
+deps = base + retrieval + hybrid extras with requirements-tested.txt and the
+CI Transformers pins, `pip check`; copies api, pipeline, shared, src and
+configs (staging_config.yaml sets fallthrough_policy); non-root user; offline
+Hugging Face; healthcheck), `docker/frontend.Dockerfile` (node:22 build,
+nginx:1.27 serve), `docker/nginx.conf` (same-origin proxy of /api and /health,
+60 MB bodies, 600 s timeouts, SPA fallback), `compose.yaml` (web on
+RGPT_WEB_PORT default 8080; backend unpublished; `rgpt-data` volume; host HF
+cache mounted read-only; host.docker.internal for Ollama; `ollama` profile),
+`.dockerignore`, README "Docker" section.
+
+Validation (Docker Desktop 27.2, Compose v2.29 as docker-compose):
+- `docker-compose config --quiet` ok; `docker-compose build` ok: backend
+  image 2.45 GB, frontend 74 MB.
+- `docker-compose up -d`: backend healthy. Through nginx on :8080: page 200
+  with title ResearchGPT, SPA route 200, /health ok, /api/projects [] (fresh
+  volume), no CORS header for a foreign origin.
+- Inside the backend: host Ollama reachable at host.docker.internal:11434
+  (qwen2.5:7b listed); staging config present, fallthrough policy
+  table_value_guard; BGE-M3 loaded from the read-only mounted cache and
+  encoded a query (1024 dimensions, about 42 s).
+- Not run: a full paper extraction in the containers, the `ollama` profile,
+  and a Linux host.
+
+Next action: user tries http://localhost:8080; push and PR only with
+explicit approval.
+
 ### Frontend CI job - 2026-12-21
 
 `.github/workflows/ci.yml` gains a `frontend` job (Node 22, npm cache on

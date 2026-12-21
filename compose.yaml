@@ -1,0 +1,52 @@
+# ResearchGPT V2: docker-compose up --build, then open http://localhost:8080
+#
+# Qwen runs in Ollama. By default the backend uses the Ollama already running
+# on this computer (host.docker.internal:11434; `ollama pull qwen2.5:7b` first).
+# To run Ollama in a container instead:
+#   RGPT_OLLAMA_URL=http://ollama:11434 docker-compose --profile ollama up --build
+#   docker-compose exec ollama ollama pull qwen2.5:7b
+#
+# BGE-M3 is read from the Hugging Face cache on this computer (HF_CACHE_DIR,
+# default ~/.cache/huggingface), mounted read-only. Jobs and the Chroma index
+# live in the `rgpt-data` volume, separate from a local dev backend's ./data.
+name: researchgpt
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    environment:
+      RGPT_OLLAMA_URL: ${RGPT_OLLAMA_URL:-http://host.docker.internal:11434}
+      RGPT_LLM_MODEL: ${RGPT_LLM_MODEL:-qwen2.5:7b}
+      RGPT_LLM_TIMEOUT: ${RGPT_LLM_TIMEOUT:-1800}
+      OPENALEX_API_KEY: ${OPENALEX_API_KEY:-}
+    volumes:
+      - rgpt-data:/app/data
+      - ${HF_CACHE_DIR:-~/.cache/huggingface}:/home/app/.cache/huggingface:ro
+    extra_hosts:
+      # Docker Desktop provides host.docker.internal; this adds it on Linux.
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend.Dockerfile
+    ports:
+      - "${RGPT_WEB_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    volumes:
+      - ollama-models:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  rgpt-data:
+  ollama-models:
