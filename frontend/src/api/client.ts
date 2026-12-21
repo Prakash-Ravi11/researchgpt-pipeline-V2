@@ -16,7 +16,7 @@ export type ReviewPaper = Schemas['ReviewPaper']
 export type ProjectSummary = Schemas['ProjectSummary']
 export type ReviewColumn = Schemas['ReviewColumn']
 export type CompareResponse = Schemas['CompareResponse']
-export type Retrieval = NonNullable<ProcessRequest['retrieval']>
+export type Retrieval = NonNullable<Schemas['CompareRequest']['retrieval']>
 
 export const RETRIEVAL_OPTIONS: { value: Retrieval; label: string }[] = [
   { value: 'five_query', label: 'five_query (baseline)' },

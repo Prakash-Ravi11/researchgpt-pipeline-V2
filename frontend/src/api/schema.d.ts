@@ -665,7 +665,7 @@ export interface components {
              * @default five_query
              * @enum {string}
              */
-            retrieval?: "five_query" | "hybrid" | "table_aware_v1";
+            retrieval?: "five_query" | "hybrid" | "hybrid_v2" | "table_aware_v1";
         };
         /** ProjectSummary */
         ProjectSummary: {

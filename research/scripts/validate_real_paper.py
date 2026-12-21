@@ -85,7 +85,7 @@ def main():
     parser.add_argument("--context", choices=["current", "revised", "table_aware_v1"], default="current")
     parser.add_argument("--generation-profile", choices=["default", "bounded"], default="default")
     parser.add_argument("--representation-profile", choices=["baseline", "table_context_v1"], default="baseline")
-    parser.add_argument("--retrieval", choices=["five_query", "hybrid", "table_aware_v1"], default="five_query")
+    parser.add_argument("--retrieval", choices=["five_query", "hybrid", "hybrid_v2", "table_aware_v1"], default="five_query")
     parser.add_argument("--full-rank-trace", action="store_true", help="score every document for the same five query embeddings")
     parser.add_argument("--output-tokens", type=int, default=768)
     parser.add_argument("--cpu-check", action="store_true", help="two genuine CPU embeddings while Qwen remains resident")

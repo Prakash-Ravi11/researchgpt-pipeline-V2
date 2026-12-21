@@ -581,6 +581,121 @@ Merge note: `feat/job-queue-db` also changes the `create_app` signature
 Next action: once the user's `frontend/` lands, add a CI job (`npm ci`, type
 check, `vite build`). Optionally scaffold a minimal app and generated API
 types if the user asks.
+### Opt-in hybrid_v2 retrieval - 2026-12-19
+
+Branch `feat/hybrid-retriever`. Added `HybridV2Retriever` (`retrieval:
+"hybrid_v2"`) in `pipeline/retrieval/retrievers.py`. It is selectable in the
+service, the API request schema and `scripts.validate_real_paper`. It runs the
+`hybrid_rrf_v1` RRF fusion over cleaned candidates. Before ranking it excludes
+bibliography entries and non-table fragments under four words. Then it adds
+each selected table seed's linked parts at the seed's position, in source
+order, and delivers in score order. The exclusions are traced as
+`retrieval_exclusions`; expanded parts carry `score: null` and
+`unscored_link`. RRF fusion moved into a shared `_fuse` helper, and `hybrid`
+output is unchanged. Running the committed `1c4a93a` code and the new code on
+the same index gave identical IDs, order, scores and fields on all three
+papers.
+
+Correction to the previous entry: inspection showed that only 4 of the 23
+"references"-labelled chunks hybrid delivered for `1706.03762v7` were
+bibliography entries. The other 19 were one-word attention-visualisation
+fragments from the appendix. For `2411.07396v1`, 8 of 18 were bibliography and
+the rest were real appendix content. The parser labels everything after the
+References heading as references, including appendix tables. So `hybrid_v2`
+does not filter by section alone. Inside a references label it excludes chunks
+with citation cues. Elsewhere it excludes chunks with four or more
+citation-density hits, which catches GINGER's two-column reference list that
+the parser filed under `method`. On these papers bibliography chunks scored
+9-20 hits and body chunks at most 1.
+
+Rerun from the run-01 embedding cache (8.1 s, CPU, no LLM, no new encoding):
+
+| Paper | Mode | Delivered | Table chunks delivered | Bibliography delivered | Short fragments delivered | Conclusion | Thirds |
+| --- | --- | ---: | ---: | ---: | ---: | --- | --- |
+| 1706.03762v7 | five_query | 70 | 6 | 0 | 14 | no label | 60/10/0 |
+| | table_aware_v1 | 81 | 24 | 0 | 12 | no label | 78/3/0 |
+| | hybrid | 50 | 2 | 4 | 26 | no label | 22/12/16 |
+| | hybrid_v2 | 71 | 25 | 0 | 0 | no label | 62/7/2 |
+| 2503.18174v1 | five_query | 62 | 4 | 0 | 25 | no label | 27/27/8 |
+| | table_aware_v1 | 64 | 7 | 0 | 26 | no label | 27/30/7 |
+| | hybrid | 20 | 0 | 6 | 2 | no label | 3/6/11 |
+| | hybrid_v2 | 33 | 7 | 0 | 0 | no label | 6/16/11 |
+| 2411.07396v1 | five_query | 50 | 2 | 0 | 11 | no | 50/0/0 |
+| | table_aware_v1 | 55 | 9 | 0 | 11 | no | 55/0/0 |
+| | hybrid | 50 | 4 | 8 | 6 | yes | 29/12/9 |
+| | hybrid_v2 | 49 | 14 | 0 | 1 | yes | 30/5/14 |
+
+The bibliography and fragment counts use the same rule `hybrid_v2` filters
+on, so its zeros hold by construction. A separate scan of every
+`hybrid_v2`-delivered chunk for any citation cue found 8 hits, all body text:
+table rows, in-text citations and a code URL. The one short fragment for
+`2411.07396v1` is the word-capped final chunk. All modes still deliver the
+Attention Table 2 BLEU probes. Rebuilding the index changed two tie or cutoff
+positions: `five_query` and `table_aware_v1` picked different identical
+one-word "this" chunks on `1706.03762v7` (delivered sets unchanged), and
+`hybrid` swapped chunks 51 and 87 at the top-50 cutoff on `2411.07396v1`.
+Report: `docs/evidence/retrieval_comparison_v2.json`; run-01 evidence is kept.
+
+Tests: `python -m pytest -q` in the clean 3.11.6 venv with the offline
+variables: 195 passed in 19.04 s (190 before, plus 5 new unit tests on
+fixture chunks and index doubles). `git diff --check` is clean.
+
+Limits: there are still no relevance labels, so these are proxies, not
+accuracy. The detector was tuned on these three papers. `hybrid_v2` is not
+the default and has not been run through the LLM extraction path.
+
+Next action: decide whether to measure `hybrid_v2` against `table_aware_v1` in
+the Kaggle accuracy harness. Then continue item 4: frontend integration, after
+the user specifies the "features" scope.
+
+### Retrieval-only comparison of five_query, table_aware_v1 and hybrid - 2026-12-19
+
+Branch `feat/hybrid-retriever`, created from `rest-of-the-implementations` at
+`915bf13`. Added `scripts/compare_retrieval.py`. No LLM is called. The run
+covered three public arXiv PDFs: `1706.03762v7` and the two arXiv papers in
+the six-paper corpus, `2503.18174v1` and `2411.07396v1`. Each was downloaded,
+validated through the upload path and parsed with `semantic_v1`. Each was
+embedded once on CPU with the pinned BGE-M3 revision and an on-disk vector
+cache. All three retrievers searched the same Chroma index, and the same
+`current` 2500-word context decided delivery. Chunk counts reproduce the
+earlier runs: 432, 108 and 289.
+
+| Paper | Mode | Retrieved | Delivered | Table chunks delivered | Bibliography/appendix ("references") delivered |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1706.03762v7 | five_query | 133 | 70 | 6 | 1 |
+| | table_aware_v1 | 152 | 81 | 24 | 0 |
+| | hybrid | 50 | 50 | 2 | 23 |
+| 2503.18174v1 | five_query | 85 | 62 | 4 | 0 |
+| | table_aware_v1 | 88 | 64 | 7 | 0 |
+| | hybrid | 50 | 20 | 0 | 3 |
+| 2411.07396v1 | five_query | 126 | 50 | 2 | 0 |
+| | table_aware_v1 | 155 | 55 | 9 | 0 |
+| | hybrid | 50 | 50 | 4 | 18 |
+
+The chunks hybrid delivered under the "references" label were inspected.
+They are mostly bibliography entries that BM25 matched on generic query words
+in citation titles, such as "evaluation", "benchmark" and "survey". The rest
+are appendix fragments that the parser also labels as references.
+five_query and table_aware_v1 assemble chunks in source order up to 2500
+words. They delivered no chunk from the final third of two papers, and no
+`conclusion` chunk from `2411.07396v1`. Hybrid delivers in score order and
+reached the conclusion. All three modes delivered the Table 2 BLEU probe
+chunks (28.4 and 41.8) for `1706.03762v7`. These probes are agent-checked,
+not independent gold.
+
+There are no relevance labels, so these are objective proxies, not accuracy.
+The parser's section labels are coarse; for example, it labels 143 of the
+432 Attention chunks `abstract`. CPU encoding took 34.7 s and 49.4 s for 108
+and 289 chunks. The first paper's 879.9 s includes the one-time model download
+and load. The total run took 980.9 s on 16 logical CPUs, with no GPU. The
+report is `docs/evidence/retrieval_comparison.json`. PDFs, vectors and the
+index stay ignored under `outputs/retrieval-comparison/run-01/`.
+
+Conclusion: do not make hybrid the default. Next action, pending user
+decision: add an opt-in `hybrid_v2` that excludes bibliography chunks and
+adds table-link expansion. Leave `hybrid_rrf_v1` unchanged as the baseline,
+then rerun this comparison from the cache.
+
 ### Persistent SQLite job queue - 2026-12-18
 
 Branch `feat/job-queue-db`, created from `rest-of-the-implementations` at

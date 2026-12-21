@@ -9,7 +9,8 @@ from pipeline.evidence.verification import QUOTE_MATCHING, verify_candidate
 from pipeline.extraction.context import current_context
 from pipeline.extraction.prompt import FIELD_SETS, system_prompt
 from pipeline.parsing.documents import process
-from pipeline.retrieval.retrievers import FiveQueryRetriever, HybridRetriever, TableAwareRetriever, scored_records
+from pipeline.retrieval.retrievers import (FiveQueryRetriever, HybridRetriever, HybridV2Retriever,
+                                           TableAwareRetriever, scored_records)
 
 
 def corpus_digest(chunks) -> str:
@@ -53,13 +54,13 @@ class EvidencePipeline:
                  max_words: int = 2500, context_builder=None, representation_profile: str = "baseline",
                  extraction_mode: str = "quotation", field_set: str = "baseline",
                  quote_matching: str = "strict_v1"):
-        if retrieval not in ("five_query", "hybrid", "table_aware_v1"):
+        if retrieval not in ("five_query", "hybrid", "hybrid_v2", "table_aware_v1"):
             raise ValueError("unknown retrieval mode")
         if context_mode != "current" and context_builder is None and context_mode!="relationship_v1":
             raise ValueError("context configuration unavailable")
         self.source, self.index, self.llm = source, index, llm
         self.on_stage = None  # optional callable(step); progress reporting only
-        self.retriever = {"five_query": FiveQueryRetriever, "hybrid": HybridRetriever,
+        self.retriever = {"five_query": FiveQueryRetriever, "hybrid": HybridRetriever, "hybrid_v2": HybridV2Retriever,
                           "table_aware_v1": TableAwareRetriever}[retrieval](index)
         self.context_builder = context_builder or (lambda cs: current_context(cs, max_words))
         self.context_mode, self.retrieval = context_mode, retrieval
@@ -148,6 +149,7 @@ class EvidencePipeline:
             retrieved = self.retriever.retrieve(paper.paper_id, chunks)
             trace["retrieval_queries"] = list(getattr(self.index, "query_trace", []))[-5:]
             trace["retrieval_expansion"] = getattr(self.retriever, "expansion_trace", [])
+            trace["retrieval_exclusions"] = getattr(self.retriever, "exclusion_trace", [])
             records = scored_records(retrieved, self.retrieval, trace["retrieval_queries"], trace["retrieval_expansion"])
             trace["retrieval_records"] = [{**r.model_dump(exclude={"chunk"}), "chunk_id": r.chunk.chunk_id,
                                           "source_ref": r.chunk.reference().model_dump()} for r in records]

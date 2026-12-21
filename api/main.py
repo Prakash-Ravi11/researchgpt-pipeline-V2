@@ -43,7 +43,7 @@ class ProcessRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     project_id: str = Field(min_length=1, max_length=200)
     paper: Paper
-    retrieval: Literal["five_query", "hybrid", "table_aware_v1"] = "five_query"
+    retrieval: Literal["five_query", "hybrid", "hybrid_v2", "table_aware_v1"] = "five_query"
     context_mode: Literal["current", "revised", "table_aware_v1", "relationship_v1"] = "current"
     representation_profile: Literal["baseline", "table_context_v1", "accuracy_v1", "semantic_v1"] = "baseline"
     generation_profile: Literal["default", "bounded"] = "default"
