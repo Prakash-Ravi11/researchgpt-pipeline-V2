@@ -24,6 +24,8 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
   const [projectsVersion, setProjectsVersion] = useState(0)
+  // The topic being searched, while a Search and compare request is in flight.
+  const [searching, setSearching] = useState<string | null>(null)
   const { review, error, loading, refresh } = useProjectReview(projectId)
 
   useEffect(() => {
@@ -67,7 +69,15 @@ export default function App() {
       </nav>
 
       {error && <p className="error" role="alert">{error}</p>}
-      {tab === 'find' && <ComparePanel projectId={projectId} onQueued={queued} />}
+      {searching && tab !== 'find' && (
+        <p className="card muted" role="status">
+          Still finding base papers for “{searching}”… they appear here once queued.
+        </p>
+      )}
+      {/* Kept mounted (only hidden) so a running search and its result survive switching tabs. */}
+      <div hidden={tab !== 'find'}>
+        <ComparePanel projectId={projectId} onQueued={queued} onSearching={setSearching} />
+      </div>
       {tab !== 'find' && loading && <section className="card">Loading…</section>}
       {tab !== 'find' && empty && (
         <section className="card">No papers in “{projectId}” yet. Use Search and compare to add some.</section>

@@ -7,30 +7,35 @@ const MAX_PAPERS = 20 // backend limit
 type Selection = { relevance_score?: number; full_text_likely?: boolean; source?: string }
 const SOURCE_NAMES: Record<string, string> = { arxiv: 'arXiv', openalex: 'OpenAlex', semantic_scholar: 'Semantic Scholar' }
 
-export function ComparePanel({ projectId, onQueued }: { projectId: string; onQueued: () => void }) {
+export function ComparePanel({ projectId, onQueued, onSearching }: {
+  projectId: string; onQueued: () => void; onSearching: (topic: string | null) => void
+}) {
   const [query, setQuery] = useState('')
   const [startYear, setStartYear] = useState(2015)
   const [endYear, setEndYear] = useState(Math.min(THIS_YEAR, 2026))
   const [limit, setLimit] = useState(10)
   const [retrieval, setRetrieval] = useState<Retrieval>('five_query')
   const [busy, setBusy] = useState(false)
-  const [result, setResult] = useState<CompareResponse | null>(null)
+  // Kept with the project it was made for: the panel stays mounted across tabs and project switches.
+  const [outcome, setOutcome] = useState<{ projectId: string; data: CompareResponse } | null>(null)
+  const result = outcome?.projectId === projectId ? outcome.data : null
   const [error, setError] = useState<string | null>(null)
 
   async function compare(event: FormEvent) {
     event.preventDefault()
-    setBusy(true); setError(null); setResult(null)
+    setBusy(true); setError(null); setOutcome(null)
+    onSearching(query.trim())
     try {
       const { data, error: apiError } = await api.POST('/api/projects/{project_id}/compare', {
         params: { path: { project_id: projectId } },
         body: { query: query.trim(), limit, start_year: startYear, end_year: endYear, retrieval },
       })
       if (!data) { setError(errorMessage(apiError)); return }
-      setResult(data)
+      setOutcome({ projectId, data })
       if (data.job_ids.length) onQueued()
     } catch {
       setError('API unreachable')
-    } finally { setBusy(false) }
+    } finally { setBusy(false); onSearching(null) }
   }
 
   return (
