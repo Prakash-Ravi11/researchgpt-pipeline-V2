@@ -271,6 +271,7 @@ def test_retry_failed_requeues_the_newest_failed_job_per_paper(tmp_path):
     with sqlite3.connect(db) as conn:
         stored = json.loads(conn.execute("SELECT request_json FROM jobs WHERE job_id=?", (retried.job_id,)).fetchone()[0])
     assert stored["paper"]["paper_id"] == "B" and stored["retrieval"] == "hybrid"
+    assert stored["cut_off_output"] == "fail"                      # not a comparison request
     assert store.get("b").status == "FAILED"                        # history kept
     assert client.post("/api/projects/none/retry-failed").json()["job_ids"] == []
 
@@ -296,4 +297,7 @@ def test_retry_leaves_cancelled_papers_alone_and_requeues_them_only_on_request(t
     assert "B" not in [paper_of(j) for j in again]
     cancelled = client.post("/api/projects/p/retry-failed?cancelled=true").json()["job_ids"]
     assert [paper_of(j) for j in cancelled] == ["B"]
+    stored = json.loads(sqlite3.connect(db).execute("SELECT request_json FROM jobs WHERE job_id=?",
+                                                    (cancelled[0],)).fetchone()[0])
+    assert stored["cut_off_output"] == "fail"                     # a baseline request stays baseline
     assert client.post("/api/projects/p/retry-failed?cancelled=true").json()["job_ids"] == []

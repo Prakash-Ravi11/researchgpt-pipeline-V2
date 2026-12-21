@@ -624,6 +624,12 @@ export interface components {
              * @enum {string}
              */
             context_mode?: "current" | "revised" | "table_aware_v1" | "relationship_v1";
+            /**
+             * Cut Off Output
+             * @default fail
+             * @enum {string}
+             */
+            cut_off_output?: "fail" | "keep_complete_fields";
             /** Document Base64 */
             document_base64?: string | null;
             /**

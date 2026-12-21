@@ -54,6 +54,9 @@ class ProcessRequest(BaseModel):
     representation: Literal["pdf", "jats_xml"] | None = None
     document_base64: str | None = Field(default=None, max_length=53_333_336)
     reask: ReaskSpec | None = None
+    # fail (baseline): an answer cut off at the output limit fails the paper.
+    # keep_complete_fields: keep the fields finished before the cut (compare uses it).
+    cut_off_output: Literal["fail", "keep_complete_fields"] = "fail"
 
     @model_validator(mode="after")
     def coherent_selection_context(self):
@@ -63,6 +66,8 @@ class ProcessRequest(BaseModel):
             raise ValueError("comparison_v1 requires quotation extraction")
         if self.quote_matching != "strict_v1" and self.extraction_mode != "quotation":
             raise ValueError("quote matching rules apply to quotation extraction only")
+        if self.cut_off_output != "fail" and self.extraction_mode != "quotation":
+            raise ValueError("keeping finished fields applies to quotation extraction only")
         if self.reask is not None:
             if self.extraction_mode != "quotation":
                 raise ValueError("re-asking applies to quotation extraction only")
@@ -160,7 +165,8 @@ def default_pipeline(req: ProcessRequest):
     provider = os.getenv("RGPT_LLM_PROVIDER", "ollama")
     if provider == "ollama":
         llm = local_client(req.generation_profile, model=os.getenv("RGPT_LLM_MODEL", "qwen2.5:7b"),
-                          base_url=os.getenv("RGPT_OLLAMA_URL", "http://localhost:11434"), timeout=llm_timeout())
+                          base_url=os.getenv("RGPT_OLLAMA_URL", "http://localhost:11434"), timeout=llm_timeout(),
+                          keep_complete_fields=req.cut_off_output == "keep_complete_fields")
         if req.extraction_mode=="selection_v1":
             from pipeline.extraction.selection import schema
             llm.schema_factory=schema
@@ -347,7 +353,8 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
                 job_ids.append(enqueue(ProcessRequest(project_id=project_id, paper=paper, retrieval=req.retrieval,
                                                       generation_profile=req.generation_profile,
                                                       field_set="comparison_v1",
-                                                      quote_matching="quote_relocation_v1")).job_id)
+                                                      quote_matching="quote_relocation_v1",
+                                                      cut_off_output="keep_complete_fields")).job_id)
             except QueueFull:
                 not_queued.append({"paper_id": paper.paper_id, "reason": "job queue is full"})
         if job_ids:
@@ -384,8 +391,13 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
             if record["request"].representation is not None:
                 response.skipped_uploads += 1
                 continue
+            request = record["request"]
+            if request.field_set == "comparison_v1" and request.extraction_mode == "quotation":
+                # Search-and-compare papers queued before cut_off_output existed
+                # get today's compare setting; research (baseline) runs are unchanged.
+                request = request.model_copy(update={"cut_off_output": "keep_complete_fields"})
             try:
-                response.job_ids.append(enqueue(record["request"]).job_id)
+                response.job_ids.append(enqueue(request).job_id)
             except QueueFull:
                 response.not_queued += 1
         if response.job_ids:

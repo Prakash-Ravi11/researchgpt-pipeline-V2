@@ -27,11 +27,17 @@ def verify_fields(field_names, parsed: dict, paper: Paper, delivered, corpus, qu
     return fields
 
 
+def unfinished_fields(names) -> dict:
+    """Fields a cut-off model answer never reached."""
+    return {name: [FieldValue(field=name, abstain_reason="model_output_cut_off")] for name in names}
+
+
 def verify_saved(saved: dict, field_names, paper: Paper, corpus, quote_matching: str):
     """Verify saved model answers again. A field answered by a later re-ask is
     checked against the passages that re-ask delivered (saved["field_inputs"])."""
     delivered = [Chunk.model_validate(c) for c in saved["delivered_chunks"]]
     fields = verify_fields(field_names, saved["candidates"], paper, delivered, corpus, quote_matching)
+    fields.update(unfinished_fields(n for n in saved.get("unfinished_fields", []) if n in fields))
     for name, inputs in (saved.get("field_inputs") or {}).items():
         if name in fields:
             own = [Chunk.model_validate(c) for c in inputs["delivered_chunks"]]
@@ -195,6 +201,11 @@ class EvidencePipeline:
                 trace["verification_input"] = {"candidates": {k: parsed.get(k, []) for k in self.fields},
                                                "delivered_chunks": [c.model_dump(mode="json") for c in context.chunks]}
                 fields = verify_fields(self.fields, parsed, paper, context.chunks, chunks, self.quote_matching)
+                if getattr(response, "output_cut_off", False):
+                    # Fields the model never reached: say so instead of "nothing found".
+                    unfinished = [name for name in self.fields if name not in parsed]
+                    trace["verification_input"]["unfinished_fields"] = unfinished
+                    fields.update(unfinished_fields(unfinished))
             trace["stage_ms"][stage] = (time.perf_counter() - t) * 1000
             trace["total_ms"] = (time.perf_counter() - started) * 1000
             return ExtractedPaper(paper_id=paper.paper_id, acquisition_status=paper.acquisition_status,

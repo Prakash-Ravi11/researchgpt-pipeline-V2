@@ -1,5 +1,37 @@
 # Progress
 
+### Keep finished fields when Qwen's answer is cut off (opt-in) - 2026-12-21
+
+Seen in Docker: arXiv 2603.01759 (my-review) failed EXTRACTION_FAILED /
+ValueError after indexing. Ollama's log shows the /api/chat call took
+17m20s with 7,221 tokens in the slot, i.e. the bounded profile's 2,048-token
+output cap was reached and the cut-off JSON could not be parsed (inferred:
+the raw output was not saved).
+
+Change (baseline unchanged):
+- `pipeline.extraction.clients.complete_fields(text)`: keeps the top-level
+  field arrays closed before the cut (string- and escape-aware), drops the
+  field being written and all later ones, raises if none finished.
+- `OllamaClient(keep_complete_fields=False)`: default still raises
+  "incomplete model output" on done_reason=length. When enabled, a cut-off
+  answer returns the finished fields with `output_cut_off` and
+  `finished_fields` on the response (recorded in trace.model).
+- `ProcessRequest.cut_off_output`: `fail` (default) or `keep_complete_fields`
+  (quotation only). Search and compare queues keep_complete_fields; Retry and
+  Re-queue give comparison_v1 papers queued earlier the same setting.
+- Fields the model never reached get abstain_reason `model_output_cut_off`
+  ("Qwen's answer hit its length limit before this field"), saved as
+  `verification_input.unfinished_fields` so Re-verify keeps the reason; Ask
+  Qwen again can fill them.
+
+Validation: tests/test_cut_off_output.py (parser incl. brackets/quotes in
+strings and code fences; baseline client still raises; opt-in client keeps
+fields; pipeline marks unreached fields and Re-verify keeps them; request
+validation; retry upgrades an older compare request) plus retry assertions
+in test_jobs and the compare test. Full suite 263 passed twice; frontend
+build and lint clean; OpenAPI and types regenerated. Not yet run on the real
+cut-off paper.
+
 ### Retry no longer re-queues cancelled papers; search survives tab switches - 2026-12-21
 
 Seen in the Docker app: a running Search and compare vanished from the page

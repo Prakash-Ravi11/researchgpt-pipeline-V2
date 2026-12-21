@@ -44,6 +44,7 @@ REASON_TEXT = {
     "no_accessible_text": "no readable text in the paper",
     "no_evidence_within_context_budget": "no passages fitted the context",
     "stage_failed": "the run failed",
+    "model_output_cut_off": "Qwen's answer hit its length limit before this field",
 }
 
 # What each field asks for, in the prompt and as retrieval queries.

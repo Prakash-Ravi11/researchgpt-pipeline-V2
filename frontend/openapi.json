@@ -812,6 +812,15 @@
             "title": "Context Mode",
             "type": "string"
           },
+          "cut_off_output": {
+            "default": "fail",
+            "enum": [
+              "fail",
+              "keep_complete_fields"
+            ],
+            "title": "Cut Off Output",
+            "type": "string"
+          },
           "document_base64": {
             "anyOf": [
               {
