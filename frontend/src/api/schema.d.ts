@@ -161,6 +161,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/reask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reask
+         * @description Queue a new model call for some unverified fields of one finished paper.
+         *
+         *     The table keeps the current result until the re-ask finishes; a field is
+         *     replaced only if its new answer verifies.
+         */
+        post: operations["reask_api_projects__project_id__reask_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/retry-failed": {
         parameters: {
             query?: never;
@@ -628,6 +651,7 @@ export interface components {
              * @enum {string}
              */
             quote_matching?: "strict_v1" | "linebreak_hyphen_v1" | "linebreak_hyphen_refs_v1" | "quote_relocation_v1";
+            reask?: components["schemas"]["ReaskSpec"] | null;
             /** Representation */
             representation?: ("pdf" | "jats_xml") | null;
             /**
@@ -664,6 +688,21 @@ export interface components {
             queued: number;
             /** Running */
             running: number;
+        };
+        /** ReaskRequest */
+        ReaskRequest: {
+            /** Fields */
+            fields: string[];
+            /** Paper Id */
+            paper_id: string;
+        };
+        /**
+         * ReaskSpec
+         * @description Ask the model again for these fields of the paper's newest finished result.
+         */
+        ReaskSpec: {
+            /** Fields */
+            fields: string[];
         };
         /** RetryResponse */
         RetryResponse: {
@@ -742,6 +781,13 @@ export interface components {
             papers: components["schemas"]["ReviewPaper"][];
             /** Project Id */
             project_id: string;
+            /**
+             * Reason Labels
+             * @default {}
+             */
+            reason_labels?: {
+                [key: string]: string;
+            };
             /** Superseded Jobs */
             superseded_jobs: number;
             /** Topic */
@@ -799,6 +845,21 @@ export interface components {
             /** Job Status */
             job_status: string;
             paper: components["schemas"]["Paper"];
+            /**
+             * Reask Fields
+             * @default []
+             */
+            reask_fields?: string[];
+            /** Reask Job Id */
+            reask_job_id?: string | null;
+            /** Reask Outcome */
+            reask_outcome?: {
+                [key: string]: string;
+            } | string | null;
+            /** Reask Stage */
+            reask_stage?: string | null;
+            /** Reask Status */
+            reask_status?: string | null;
             /** Ref */
             ref: number;
             /** Relevance Score */
@@ -1184,6 +1245,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CompareResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reask_api_projects__project_id__reask_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReaskRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
                 };
             };
             /** @description Validation Error */

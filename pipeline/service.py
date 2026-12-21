@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 
 from shared.interfaces import AcquiredDocument
-from shared.schemas import ExtractedPaper, FieldValue, Paper, EvidenceBundle
+from shared.schemas import Chunk, ExtractedPaper, FieldValue, Paper, EvidenceBundle
 from pipeline.evidence.verification import QUOTE_MATCHING, verify_candidate
 from pipeline.extraction.context import current_context
 from pipeline.extraction.prompt import FIELD_SETS, system_prompt
@@ -23,6 +23,18 @@ def verify_fields(field_names, parsed: dict, paper: Paper, delivered, corpus, qu
     for name in field_names:
         fields[name] = [verify_candidate(name, c, paper, delivered, corpus, quote_matching) for c in parsed.get(name, [])]
         fields[name] = fields[name] or [FieldValue(field=name, abstain_reason="missing_evidence", verification_state="UNAVAILABLE")]
+    return fields
+
+
+def verify_saved(saved: dict, field_names, paper: Paper, corpus, quote_matching: str):
+    """Verify saved model answers again. A field answered by a later re-ask is
+    checked against the passages that re-ask delivered (saved["field_inputs"])."""
+    delivered = [Chunk.model_validate(c) for c in saved["delivered_chunks"]]
+    fields = verify_fields(field_names, saved["candidates"], paper, delivered, corpus, quote_matching)
+    for name, inputs in (saved.get("field_inputs") or {}).items():
+        if name in fields:
+            own = [Chunk.model_validate(c) for c in inputs["delivered_chunks"]]
+            fields.update(verify_fields([name], {name: inputs["candidates"]}, paper, own, corpus, quote_matching))
     return fields
 
 
@@ -76,6 +88,13 @@ class EvidencePipeline:
                 self.on_stage(stage)
             except Exception:  # progress reporting must never fail a run
                 pass
+
+    def reask(self, paper: Paper, previous: ExtractedPaper, fields: list[str], base_job_id: str) -> ExtractedPaper:
+        """Ask the model again for some fields of a finished quotation-mode result."""
+        if self.extraction_mode != "quotation":
+            raise ValueError("re-asking applies to quotation extraction only")
+        from pipeline.reask import reask
+        return reask(self, paper, previous, fields, base_job_id)
 
     def run(self, paper: Paper, document: AcquiredDocument | None = None) -> ExtractedPaper:
         trace = {"retrieval": self.retrieval, "context_mode": self.context_mode, "stage_ms": {},

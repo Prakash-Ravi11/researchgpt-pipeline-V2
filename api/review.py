@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pydantic import BaseModel
 
 from pipeline.extraction.prompt import FIELD_SETS
+from pipeline.reask import REASON_TEXT
 from shared.schemas import ExtractedPaper, FieldValue, Paper
 
 ALL_FIELDS = FIELD_SETS["comparison_v1"]
@@ -93,8 +94,17 @@ class ReviewPaper(BaseModel):
     extraction_status: str | None = None
     acquisition_status: str | None = None
     fields: dict[str, list[FieldValue]]
-    # Column key -> verified | no_evidence | not_in_field_set | not_extracted | pending
+    # Column key -> verified | no_evidence | not_in_field_set | not_extracted | pending | reasking
     cell_states: dict[str, str] = {}
+    # A re-ask of some fields that has not finished (QUEUED, RUNNING) or that failed;
+    # the row keeps showing the last finished result meanwhile.
+    reask_job_id: str | None = None
+    reask_status: str | None = None
+    reask_stage: str | None = None
+    reask_fields: list[str] = []
+    # Outcome of the re-ask that produced this result: field -> verified | still_unverified,
+    # or one reason when it changed nothing (e.g. model_call_failed).
+    reask_outcome: dict[str, str] | str | None = None
 
 
 class Review(BaseModel):
@@ -105,25 +115,46 @@ class Review(BaseModel):
     field_labels: dict[str, str]
     papers: list[ReviewPaper]
     superseded_jobs: int
+    # abstain_reason -> why a value was withheld, in words.
+    reason_labels: dict[str, str] = {}
 
 
 def _when(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value else None
 
 
-def build_review(project_id: str, records: list[dict], topic: str | None = None) -> Review:
-    """One row per paper: the newest job for each paper ID wins."""
-    latest: dict[str, tuple[dict, dict]] = {}
-    superseded = 0
+FINISHED = ("COMPLETE", "PARTIAL")
+
+
+def current_records(records: list[dict]) -> dict[str, dict]:
+    """Per paper ID: the job the table shows ("record", "request") and a newer
+    re-ask that has not finished or failed ("reask", else None).
+
+    The newest job wins, except that a re-ask of some fields replaces the row
+    only once it finishes, and keeps the paper's place in the table."""
+    current: dict[str, dict] = {}
     for record in records:  # oldest first, so later jobs replace earlier ones
         request = json.loads(record["request_json"])
         paper_id = Paper.model_validate(request["paper"]).paper_id
-        if paper_id in latest:
-            superseded += 1
-            del latest[paper_id]  # re-insert to keep newest-submission order
-        latest[paper_id] = (record, request)
+        entry = current.get(paper_id)
+        if request.get("reask") and entry is not None:
+            if record["status"] in FINISHED and record["result_json"]:
+                entry.update(record=record, request=request, reask=None)
+            else:
+                entry["reask"] = record
+            continue
+        current.pop(paper_id, None)  # re-insert to keep newest-submission order
+        current[paper_id] = {"record": record, "request": request, "reask": None}
+    return current
+
+
+def build_review(project_id: str, records: list[dict], topic: str | None = None) -> Review:
+    """One row per paper: the newest job for each paper ID wins (see current_records)."""
+    current = current_records(records)
+    superseded = len(records) - len(current)
     papers = []
-    for ref, (record, request) in enumerate(latest.values(), 1):
+    for ref, entry in enumerate(current.values(), 1):
+        record, request, pending = entry["record"], entry["request"], entry["reask"]
         result = ExtractedPaper.model_validate_json(record["result_json"]) if record["result_json"] else None
         paper = Paper.model_validate(request["paper"])
         extra = paper.model_extra or {}
@@ -139,11 +170,17 @@ def build_review(project_id: str, records: list[dict], topic: str | None = None)
             retrieval=request.get("retrieval", "five_query"), field_set=request.get("field_set", "baseline"),
             extraction_status=result.status if result else None,
             acquisition_status=result.acquisition_status if result else None,
-            fields=dict(result.fields) if result else {}))
+            fields=dict(result.fields) if result else {},
+            reask_job_id=pending["job_id"] if pending else None,
+            reask_status=pending["status"] if pending else None,
+            reask_stage=pending.get("stage") if pending else None,
+            reask_fields=json.loads(pending["request_json"])["reask"]["fields"] if pending else [],
+            reask_outcome=((result.trace.get("reask") or {}).get("outcome") if result else None)))
     for p in papers:
         p.cell_states = {c.key: cell_state(p, c) for c in COLUMNS if c.fields}
     return Review(project_id=project_id, topic=topic, generated_at=datetime.now(timezone.utc), columns=COLUMNS,
-                  field_labels=FIELD_LABELS, papers=papers, superseded_jobs=superseded)
+                  field_labels=FIELD_LABELS, papers=papers, superseded_jobs=superseded,
+                  reason_labels=REASON_TEXT)
 
 
 EXTRACTED = ("COMPLETE", "PARTIAL", "ABSTAINED")
@@ -164,9 +201,11 @@ def column_values(p: ReviewPaper, column: ReviewColumn) -> list[FieldValue]:
 
 
 def cell_state(p: ReviewPaper, column: ReviewColumn) -> str:
-    """verified | no_evidence | not_in_field_set | not_extracted | pending"""
+    """verified | no_evidence | not_in_field_set | not_extracted | pending | reasking"""
     if p.job_status in ("QUEUED", "RUNNING"):
         return "pending"
+    if p.reask_status in ("QUEUED", "RUNNING") and set(column.fields) & set(p.reask_fields):
+        return "reasking"
     if not was_extracted(p):
         return "not_extracted"
     if column_values(p, column):
@@ -177,7 +216,7 @@ def cell_state(p: ReviewPaper, column: ReviewColumn) -> str:
 
 
 CELL_TEXT = {"no_evidence": "No verified evidence", "not_in_field_set": "Not extracted for this run",
-             "not_extracted": "Not extracted", "pending": "Pending"}
+             "not_extracted": "Not extracted", "pending": "Pending", "reasking": "Asking again"}
 
 
 def _authors(paper: Paper) -> str:

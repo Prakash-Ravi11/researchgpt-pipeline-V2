@@ -1,5 +1,54 @@
 # Progress
 
+### Withheld reasons in cells, and Ask Qwen again per column - 2026-12-21
+
+User choice: A (say why a cell is empty) and D (ask the model again for one
+field). Not chosen: showing unverified text (B) or manual entry (C).
+
+A: `Review.reason_labels` (from `pipeline.reask.REASON_TEXT`) maps each
+abstain_reason to words; an empty cell reads "no verified evidence: <reason>"
+and the drawer shows the same words.
+
+D: `POST /api/projects/{id}/reask {paper_id, fields}` queues a job
+(`ProcessRequest.reask`) that `EvidencePipeline.reask` runs on the paper's
+newest finished result at run time:
+- reuses the indexed chunks (digest must equal the trace's
+  chunk_corpus_sha256), no download or parsing;
+- BM25 + dense RRF over per-field queries, 8 passages, 1,200 words;
+- a single-field prompt (only the requested keys, exact-copy and one-passage
+  rules, tuple rule only for numeric fields) plus feedback: why the earlier
+  answer was rejected and, for a quote not found word for word, the closest
+  delivered sentence (>= 60% word overlap, hyphens joined);
+- same verifier and rule set as the paper's run; a field is replaced only if
+  its new answer verifies; a model error or malformed output keeps the
+  previous result (trace `reask.outcome`);
+- re-asked fields save their own candidates and delivered chunks
+  (`verification_input.field_inputs`); Re-verify uses them (`verify_saved`).
+Table: `current_records` shows the last finished result while a re-ask is
+queued, running or failed (cells "asking Qwen again..."), keeps the paper's
+position, and Retry failed / Re-verify use the same rule. Refused: unknown
+paper 404, no finished result or already re-asking 409, unknown or verified
+field 422. Frontend: "Ask Qwen again: <fields>" in the evidence drawer, last
+outcome shown, polling while a re-ask runs, drawer follows the newest result.
+
+Validation:
+- Tests (test doubles: fixture paper, tiny encoder, injected model):
+  tests/test_reask.py, 7 tests (verified replace + history + reverify with
+  field_inputs + refusal; unverified and model error keep result; table keeps
+  result while running + 404/422/409; current_records; prompt; closest
+  sentence). Full suite 250 passed. Frontend build and lint clean.
+- Live, real Qwen 2.5 7B on CPU, on a copy of the user's data (DB and Chroma):
+  - Ragas features, first prompt (earlier quote echoed): 73 s, same altered
+    quote, still_unverified. After adding the closest-sentence hint: 54 s,
+    verified ("The Ragas frame-\nwork provides an integration...").
+  - eRAG results+metrics+key_findings: 388 s; metrics verified ("Kendall's tau
+    correlation"); results still incomplete_scientific_tuple (range claim);
+    key_findings value_not_in_source_quote. Earlier values kept.
+- Not clicked in a browser.
+
+Next action: user restarts the backend, refreshes, opens an empty cell and
+clicks "Ask Qwen again".
+
 ### Display: join line-break hyphens for reading - 2026-12-20
 
 Live check after restart: Re-verify on "dsdsd" gave verified cells 15 -> 18,

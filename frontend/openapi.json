@@ -870,6 +870,16 @@
             "title": "Quote Matching",
             "type": "string"
           },
+          "reask": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReaskSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "representation": {
             "anyOf": [
               {
@@ -961,6 +971,52 @@
           "last_created_at"
         ],
         "title": "ProjectSummary",
+        "type": "object"
+      },
+      "ReaskRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 11,
+            "minItems": 1,
+            "title": "Fields",
+            "type": "array"
+          },
+          "paper_id": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Paper Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "paper_id",
+          "fields"
+        ],
+        "title": "ReaskRequest",
+        "type": "object"
+      },
+      "ReaskSpec": {
+        "additionalProperties": false,
+        "description": "Ask the model again for these fields of the paper's newest finished result.",
+        "properties": {
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 11,
+            "minItems": 1,
+            "title": "Fields",
+            "type": "array"
+          }
+        },
+        "required": [
+          "fields"
+        ],
+        "title": "ReaskSpec",
         "type": "object"
       },
       "RetryResponse": {
@@ -1109,6 +1165,14 @@
           "project_id": {
             "title": "Project Id",
             "type": "string"
+          },
+          "reason_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "title": "Reason Labels",
+            "type": "object"
           },
           "superseded_jobs": {
             "title": "Superseded Jobs",
@@ -1296,6 +1360,64 @@
           },
           "paper": {
             "$ref": "#/components/schemas/Paper"
+          },
+          "reask_fields": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Reask Fields",
+            "type": "array"
+          },
+          "reask_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reask Job Id"
+          },
+          "reask_outcome": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reask Outcome"
+          },
+          "reask_stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reask Stage"
+          },
+          "reask_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reask Status"
           },
           "ref": {
             "title": "Ref",
@@ -1967,6 +2089,56 @@
           }
         },
         "summary": "Compare"
+      }
+    },
+    "/api/projects/{project_id}/reask": {
+      "post": {
+        "description": "Queue a new model call for some unverified fields of one finished paper.\n\nThe table keeps the current result until the re-ask finishes; a field is\nreplaced only if its new answer verifies.",
+        "operationId": "reask_api_projects__project_id__reask_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReaskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Job"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reask"
       }
     },
     "/api/projects/{project_id}/retry-failed": {

@@ -58,6 +58,7 @@ export const CELL_TEXT: Record<string, string> = {
   not_in_field_set: 'not extracted for this run',
   not_extracted: 'not extracted',
   pending: '…',
+  reasking: 'asking Qwen again…',
 }
 
 // Pipeline steps in the order the backend reports them (pipeline.service.PIPELINE_STEPS).
@@ -84,4 +85,30 @@ export function stepLabel(p: ReviewPaper, now: number = Date.now()): string | nu
   const elapsed = minutesSince(p.job_stage_at ?? p.job_started_at, now)
   if (index < 0) return `Starting${elapsed ? ` · ${elapsed}` : ''}`
   return `Step ${index + 1} of ${STEPS.length} · ${STEPS[index][1]}${elapsed ? ` · ${elapsed}` : ''}`
+}
+
+/** True while the paper's run or a re-ask of some of its fields is queued or running. */
+export function isActive(p: ReviewPaper): boolean {
+  return ACTIVE_JOB_STATES.has(p.job_status) || (p.reask_status != null && ACTIVE_JOB_STATES.has(p.reask_status))
+}
+
+/** "Asking Qwen again (Features) · Extracting with Qwen (slowest step)" while a re-ask runs, else null. */
+export function reaskLabel(p: ReviewPaper, fieldLabels: Record<string, string>): string | null {
+  if (p.reask_status == null || !ACTIVE_JOB_STATES.has(p.reask_status)) return null
+  const names = (p.reask_fields ?? []).map(f => fieldLabels[f] ?? f).join(', ')
+  if (p.reask_status === 'QUEUED') return `Asking Qwen again (${names}) · queued`
+  const step = STEPS.find(([key]) => key === p.reask_stage)
+  return `Asking Qwen again (${names})${step ? ` · ${step[1]}` : ''}`
+}
+
+/** Fields of a column with no verified value, i.e. the ones that can be asked again. */
+export function unverifiedFields(p: ReviewPaper, column: ReviewColumn): string[] {
+  return column.fields.filter(f => verifiedValues(p.fields[f]).length === 0)
+}
+
+/** Why a column has no verified value, in words: the first specific reason among its fields. */
+export function withheldReason(p: ReviewPaper, column: ReviewColumn, labels: Record<string, string>): string | null {
+  const reasons = column.fields.flatMap(f => (p.fields[f] ?? []).map(v => v.abstain_reason).filter((r): r is string => !!r))
+  const reason = reasons.find(r => r !== 'missing_evidence') ?? reasons[0]
+  return reason ? (labels[reason] ?? reason.replace(/_/g, ' ')) : null
 }

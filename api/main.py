@@ -21,15 +21,22 @@ from pipeline.extraction.clients import HostedClient, OllamaClient
 from pipeline.extraction.context import revised_context, table_aware_context
 from pipeline.extraction.profiles import local_client
 from pipeline.retrieval.index import BGEEncoder, ChromaIndex
-from pipeline.service import EvidencePipeline, corpus_digest, result_status, verify_fields
+from pipeline.extraction.prompt import FIELD_SETS
+from pipeline.service import EvidencePipeline, corpus_digest, result_status, verify_saved
 from shared.schemas import Chunk, ExtractedPaper, Job, Paper
 from pipeline.inference.packages import TrustedInputStore,PackageError,unpack_result,import_result
-from api.review import CancelResponse, RetryResponse, Review, ProjectSummary, build_review, download_name, render_docx, render_markdown
+from api.review import FINISHED, CancelResponse, RetryResponse, Review, ProjectSummary, build_review, current_records, download_name, render_docx, render_markdown
 from api.discovery import SELECTION_METHOD, BasePaperFinder, describe_discovery_error
 from api.jobs import JobStore, JobWorker, QueueFull, current_job_id
 
 
 QuoteMatching = Literal["strict_v1", "linebreak_hyphen_v1", "linebreak_hyphen_refs_v1", "quote_relocation_v1"]
+
+
+class ReaskSpec(BaseModel):
+    """Ask the model again for these fields of the paper's newest finished result."""
+    model_config = ConfigDict(extra="forbid")
+    fields: list[str] = Field(min_length=1, max_length=len(FIELD_SETS["comparison_v1"]))
 
 
 class ProcessRequest(BaseModel):
@@ -46,6 +53,7 @@ class ProcessRequest(BaseModel):
     quote_matching: QuoteMatching = "strict_v1"
     representation: Literal["pdf", "jats_xml"] | None = None
     document_base64: str | None = Field(default=None, max_length=53_333_336)
+    reask: ReaskSpec | None = None
 
     @model_validator(mode="after")
     def coherent_selection_context(self):
@@ -55,7 +63,21 @@ class ProcessRequest(BaseModel):
             raise ValueError("comparison_v1 requires quotation extraction")
         if self.quote_matching != "strict_v1" and self.extraction_mode != "quotation":
             raise ValueError("quote matching rules apply to quotation extraction only")
+        if self.reask is not None:
+            if self.extraction_mode != "quotation":
+                raise ValueError("re-asking applies to quotation extraction only")
+            if self.document_base64 is not None or self.representation is not None:
+                raise ValueError("re-asking uses the indexed text, not an upload")
+            unknown = set(self.reask.fields) - set(FIELD_SETS[self.field_set])
+            if unknown or len(set(self.reask.fields)) != len(self.reask.fields):
+                raise ValueError("re-ask fields must be distinct fields of the request's field set")
         return self
+
+
+class ReaskRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    paper_id: str = Field(min_length=1, max_length=300)
+    fields: list[str] = Field(min_length=1, max_length=len(FIELD_SETS["comparison_v1"]))
 
 
 class ReverifyRequest(BaseModel):
@@ -265,6 +287,17 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
                     pipeline.on_stage = on_stage
                 except AttributeError:  # a pipeline without progress reporting
                     pass
+            if req.reask is not None:
+                # Built on the paper's newest finished result at run time, so
+                # re-asks queued one after another build on each other.
+                entry = current_records(job_store.project_records(req.project_id)).get(req.paper.paper_id)
+                base = entry["record"] if entry else None
+                if base is None or base["status"] not in FINISHED or not base["result_json"]:
+                    return ExtractedPaper(paper_id=req.paper.paper_id, acquisition_status=req.paper.acquisition_status,
+                                          status="EXTRACTION_FAILED",
+                                          errors=[{"stage": "reask", "code": "no_finished_result"}])
+                previous = ExtractedPaper.model_validate_json(base["result_json"])
+                return pipeline.reask(req.paper, previous, req.reask.fields, base["job_id"])
             return pipeline.run(req.paper, document)
 
     @app.post("/api/papers/process", response_model=ExtractedPaper)
@@ -339,10 +372,8 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
         """Queue again every paper whose newest job failed, with the same request.
 
         Earlier jobs stay as history; the review shows the newest job per paper."""
-        latest: dict[str, dict] = {}
-        for record in job_store.project_records(project_id):   # oldest first
-            request = ProcessRequest.model_validate_json(record["request_json"])
-            latest[request.paper.paper_id] = {**record, "request": request}
+        latest = {paper_id: {**entry["record"], "request": ProcessRequest.model_validate_json(entry["record"]["request_json"])}
+                  for paper_id, entry in current_records(job_store.project_records(project_id)).items()}
         response = RetryResponse(project_id=project_id, job_ids=[])
         for record in latest.values():
             if record["status"] != "FAILED":
@@ -358,16 +389,45 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
             worker.notify()
         return response
 
+    @app.post("/api/projects/{project_id}/reask", response_model=Job, status_code=202)
+    def reask(project_id: str, body: ReaskRequest):
+        """Queue a new model call for some unverified fields of one finished paper.
+
+        The table keeps the current result until the re-ask finishes; a field is
+        replaced only if its new answer verifies."""
+        entry = current_records(job_store.project_records(project_id)).get(body.paper_id)
+        if entry is None:
+            raise HTTPException(404, "paper not in this project")
+        record = entry["record"]
+        if record["status"] not in FINISHED or not record["result_json"]:
+            raise HTTPException(409, "the paper has no finished result to build on")
+        if entry["reask"] is not None and entry["reask"]["status"] in ("QUEUED", "RUNNING"):
+            raise HTTPException(409, "this paper is already being asked again")
+        request = ProcessRequest.model_validate_json(record["request_json"])
+        if request.extraction_mode != "quotation":
+            raise HTTPException(409, "re-asking applies to quotation extraction only")
+        result = ExtractedPaper.model_validate_json(record["result_json"])
+        allowed = FIELD_SETS[request.field_set]
+        if any(f not in allowed for f in body.fields) or len(set(body.fields)) != len(body.fields):
+            raise HTTPException(422, "fields must be distinct fields of this paper's field set")
+        done = [f for f in body.fields if any(v.final == "RETURNED" for v in result.fields.get(f, []))]
+        if done:
+            raise HTTPException(422, f"already verified: {', '.join(done)}")
+        try:
+            job = enqueue(request.model_copy(update={"reask": ReaskSpec(fields=body.fields)}))
+        except QueueFull:
+            raise HTTPException(429, "job queue is full") from None
+        worker.notify()
+        return job
+
     @app.post("/api/projects/{project_id}/reverify", response_model=ReverifyResponse)
     def reverify(project_id: str, body: ReverifyRequest | None = None):
         """Verify each paper's saved model answers again under a quote-matching
         rule, with no model call. Each re-verified paper becomes a new finished
         job (the earlier one stays as history) and the review shows the newest."""
         body = body or ReverifyRequest()
-        latest: dict[str, dict] = {}
-        for record in job_store.project_records(project_id):   # oldest first
-            request = ProcessRequest.model_validate_json(record["request_json"])
-            latest[request.paper.paper_id] = {**record, "request": request}
+        latest = {paper_id: {**entry["record"], "request": ProcessRequest.model_validate_json(entry["record"]["request_json"])}
+                  for paper_id, entry in current_records(job_store.project_records(project_id)).items()}
         out = ReverifyResponse(project_id=project_id, quote_matching=body.quote_matching,
                                reverified_job_ids=[], cells_before=0, cells_after=0)
         index = None
@@ -385,7 +445,7 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
                 if body.rerun_legacy:
                     try:
                         out.rerun_job_ids.append(enqueue(request.model_copy(
-                            update={"quote_matching": body.quote_matching})).job_id)
+                            update={"quote_matching": body.quote_matching, "reask": None})).job_id)
                     except QueueFull:
                         out.skipped.append({"paper_id": paper_id, "reason": "queue_full"})
                 continue
@@ -399,9 +459,7 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
                 continue
             # The verifier reads only the paper id and its acquisition status.
             paper = request.paper.model_copy(update={"acquisition_status": result.acquisition_status})
-            delivered = [Chunk.model_validate(c) for c in saved["delivered_chunks"]]
-            fields = verify_fields(list(result.fields), saved["candidates"], paper, delivered, corpus,
-                                   body.quote_matching)
+            fields = verify_saved(saved, list(result.fields), paper, corpus, body.quote_matching)
             count = lambda fs: sum(v.final == "RETURNED" for vs in fs.values() for v in vs)
             out.cells_before += count(result.fields)
             out.cells_after += count(fields)
@@ -409,7 +467,7 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
                      "reverified_from": {"job_id": record["job_id"], "quote_matching": request.quote_matching}}
             new = result.model_copy(update={"fields": fields, "status": result_status(fields), "trace": trace})
             job = Job(job_id=uuid.uuid4().hex, project_id=project_id)
-            new_request = request.model_copy(update={"quote_matching": body.quote_matching})
+            new_request = request.model_copy(update={"quote_matching": body.quote_matching, "reask": None})
             status = "COMPLETE" if new.status == "COMPLETE" else "PARTIAL"
             job_store.record_finished(job, new_request.model_dump_json(), status, new)
             out.reverified_job_ids.append(job.job_id)

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ACTIVE_JOB_STATES, api, errorMessage, type Review } from './api/client'
+import { api, errorMessage, isActive, type Review } from './api/client'
 
 const POLL_MS = 3000
 
 type State = { projectId: string; review: Review | null; error: string | null; loaded: boolean }
 
-/** Project review data; polls while any job is queued or running. */
+/** Project review data; polls while any job or re-ask is queued or running. */
 export function useProjectReview(projectId: string) {
   const [state, setState] = useState<State>({ projectId, review: null, error: null, loaded: false })
   const [tick, setTick] = useState(0)
@@ -26,7 +26,7 @@ export function useProjectReview(projectId: string) {
           setState(s => ({ ...s, projectId, error: errorMessage(error), loaded: true }))
         } else {
           setState({ projectId, review: data, error: null, loaded: true })
-          if (data.papers.some(p => ACTIVE_JOB_STATES.has(p.job_status))) timer = setTimeout(load, POLL_MS)
+          if (data.papers.some(isActive)) timer = setTimeout(load, POLL_MS)
         }
       } catch {
         if (cancelled) return

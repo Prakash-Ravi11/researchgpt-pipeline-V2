@@ -1,9 +1,11 @@
 import { useEffect } from 'react'
-import type { ReviewColumn, ReviewPaper } from './api/client'
+import { type ReviewColumn, type ReviewPaper } from './api/client'
+import { AskAgain } from './AskAgain'
 import { readable } from './readable'
 
-export function EvidencePanel({ paper, column, fieldLabels, onClose }: {
-  paper: ReviewPaper; column: ReviewColumn; fieldLabels: Record<string, string>; onClose: () => void
+export function EvidencePanel({ projectId, paper, column, fieldLabels, reasonLabels, onChanged, onClose }: {
+  projectId: string; paper: ReviewPaper; column: ReviewColumn; fieldLabels: Record<string, string>
+  reasonLabels: Record<string, string>; onChanged: () => void; onClose: () => void
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -18,6 +20,7 @@ export function EvidencePanel({ paper, column, fieldLabels, onClose }: {
         <button onClick={onClose} aria-label="Close">×</button>
       </div>
       <p className="muted">[{paper.ref}] {paper.citation}</p>
+      <AskAgain projectId={projectId} paper={paper} column={column} fieldLabels={fieldLabels} onChanged={onChanged} />
       {column.fields.map(field => {
         const values = paper.fields[field]
         return (
@@ -26,7 +29,7 @@ export function EvidencePanel({ paper, column, fieldLabels, onClose }: {
             {!values?.length && <p className="muted">Not extracted for this run.</p>}
             {values?.map((v, i) => (
               <article key={i} className={`evidence evidence-${(v.verification_state ?? 'UNAVAILABLE').toLowerCase()}`}>
-                <p><strong>{v.verification_state ?? v.status}</strong>{v.abstain_reason && <> · {v.abstain_reason}</>}</p>
+                <p><strong>{v.verification_state ?? v.status}</strong>{v.abstain_reason && <> · {reasonLabels[v.abstain_reason] ?? v.abstain_reason}</>}</p>
                 {v.value && <blockquote title="Line-break hyphens joined for reading; the stored quote is the paper's exact text">{readable(v.value)}</blockquote>}
                 {v.evidence_span && v.evidence_span !== v.value && <p>Evidence: <q>{readable(v.evidence_span)}</q></p>}
                 {v.source_refs?.map(ref => (
