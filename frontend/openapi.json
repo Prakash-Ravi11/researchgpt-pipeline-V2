@@ -55,6 +55,7 @@
             "enum": [
               "five_query",
               "hybrid",
+              "hybrid_v2",
               "table_aware_v1"
             ],
             "title": "Retrieval",

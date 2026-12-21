@@ -22,6 +22,7 @@ export const RETRIEVAL_OPTIONS: { value: Retrieval; label: string }[] = [
   { value: 'five_query', label: 'five_query (baseline)' },
   { value: 'table_aware_v1', label: 'table_aware_v1' },
   { value: 'hybrid', label: 'hybrid (BM25 + dense)' },
+  { value: 'hybrid_v2', label: 'hybrid_v2 (hybrid without reference-list entries, plus linked tables)' },
 ]
 
 export const ACTIVE_JOB_STATES: ReadonlySet<string> = new Set(['QUEUED', 'RUNNING'])

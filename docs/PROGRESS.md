@@ -1,5 +1,39 @@
 # Progress
 
+### Phase branches merged locally; hybrid_v2 offered in Search and compare - 2026-12-21
+
+User approved merging locally (no push). Merged into
+`feat/frontend-integration`, one at a time, each followed by the full suite:
+- `97171b8` chore/repo-restructure (only conflict: PROGRESS entries, both
+  kept). 252 passed.
+- `26a1eb2` ci/github-actions (PROGRESS only; CI install already covers
+  python-docx and httpx). First run 1 failed / 251 passed, then 252 twice:
+  intermittent Windows PermissionError (WinError 5) when
+  research/scripts/six_paper.py renames manifest.json.tmp in
+  test_resume_rejects_conflicting_checkpoint_without_mutating_manifest;
+  test_six_paper.py alone 3/3 passed. Not caused by the merge; open item.
+- `505425d` feat/hybrid-retriever (service.py, README and PROGRESS
+  conflicts; its new script and evidence files placed under research/).
+  257 passed twice; OpenAPI and frontend types regenerated.
+feat/job-queue-db was already merged. `research/scripts/validate_real_paper.py`
+imports psutil, which the test venv lacks (pre-existing, not in CI's import
+check).
+
+hybrid_v2 in Search and compare: `CompareRequest.retrieval` accepts
+`hybrid_v2`; the retrieval select offers it (default unchanged, five_query).
+Test: compare with hybrid_v2 queues a run whose trace records hybrid_v2 and
+retrieval_exclusions. Retrieval-only check on the user's two indexed papers
+(copy of the Chroma index, real BGE-M3, no LLM), 2,500-word context:
+- Ragas: hybrid delivers 45 chunks, hybrid_v2 42; v2 excluded 23
+  (7 bibliography entries, 16 short fragments such as section headings).
+- eRAG: 29 vs 28 delivered, 1 table chunk in both; v2 excluded 56
+  (39 bibliography, 17 short).
+- v2 still delivered some reference-list pieces split mid-entry ("tus, Fabio
+  Petroni, ...", "Nie, and Ji-Rong Wen. 2023. ..."), so its bibliography
+  filter is partial on these PDFs. No extraction-quality comparison was run.
+
+Next action: frontend CI job; then Docker; push/PR only with approval.
+
 ### Withheld reasons in cells, and Ask Qwen again per column - 2026-12-21
 
 User choice: A (say why a cell is empty) and D (ask the model again for one

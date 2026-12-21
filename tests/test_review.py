@@ -144,6 +144,13 @@ def test_compare_endpoint_queues_comparison_jobs_and_fills_review(tmp_path):
         assert "features" in row["fields"]
         assert any(v["status"] == "VERIFIED" for v in row["fields"]["results"])
 
+        # hybrid_v2 is offered to topic comparison and reaches the queued run.
+        out = client.post("/api/projects/v2/compare", json={"query": "segmentation", "limit": 1, "retrieval": "hybrid_v2"})
+        assert out.status_code == 202
+        job = wait_for_job(client, out.json()["job_ids"][0])
+        assert job["status"] == "PARTIAL" and job["result"]["trace"]["retrieval"] == "hybrid_v2"
+        assert "retrieval_exclusions" in job["result"]["trace"]
+
         md = client.get("/api/projects/lit/review/download", params={"format": "md"})
         assert md.status_code == 200 and md.text.startswith("# Literature review: segmentation")
         assert 'filename="literature-review-lit.md"' in md.headers["content-disposition"]
