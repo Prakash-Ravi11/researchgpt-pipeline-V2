@@ -61,3 +61,17 @@ button.danger { border-color: #c44; color: #8a1c1c; background: #fbe3e3; }
 .ask-again { margin: 0.5rem 0 1rem; }
 .ask-again p { margin: 0.25rem 0; }
 .cell .reason { font-style: normal; }
+
+.project-picker { position: relative; display: flex; flex-direction: column; gap: 4px; }
+.picker-label { font-size: 0.9rem; }
+.picker-toggle { min-width: 240px; text-align: left; background: #fff; }
+.picker-list { position: absolute; top: 100%; left: 0; z-index: 20; min-width: 340px; max-height: 320px; overflow-y: auto;
+  margin: 4px 0 0; padding: 4px; list-style: none; background: #fff; border: 1px solid #bbb; border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12); }
+.picker-list li { border-radius: 4px; }
+.picker-list li.selected { background: #eef3fb; }
+.picker-row { display: flex; align-items: center; gap: 8px; }
+.picker-name { flex: 1; text-align: left; border: none; background: none; padding: 6px 8px; }
+.picker-delete { font-size: 0.85rem; padding: 3px 8px; color: #8a1c1c; border-color: #e3b5b5; background: #fff; }
+.picker-confirm { display: flex; flex-direction: column; gap: 6px; padding: 8px; font-size: 0.9rem; }
+.picker-empty { padding: 6px 8px; }
