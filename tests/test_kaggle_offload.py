@@ -42,8 +42,13 @@ def app_parts(tmp_path):
             calls.append(paper.paper_id)
             return document
 
+    class CountingIndex(ChromaIndex):
+        def replace_paper(self, paper_id, chunks):
+            calls.append("indexed")
+            return super().replace_paper(paper_id, chunks)
+
     def factory(req):
-        return EvidencePipeline(Source(), ChromaIndex(req.project_id, tmp_path / "db", TinyEncoder()),
+        return EvidencePipeline(Source(), CountingIndex(req.project_id, tmp_path / "db", TinyEncoder()),
                                 OllamaClient(base_url="http://127.0.0.1:9"),   # never called: no HTTP here
                                 quote_matching=req.quote_matching)
     app = create_app(factory, job_db=tmp_path / "jobs.sqlite3", cors_origins=[],
@@ -90,7 +95,8 @@ def test_paper_waits_for_kaggle_then_verifies_with_the_imported_answer(app_parts
         assert runner == {"runner": "kaggle", "request_sha256": item["request_sha256"], "model_seconds": 41.5,
                           "ollama_version": "0.40.22", "gpu": "Tesla T4", "platform": "kaggle"}
         assert done["result"]["trace"]["verification_input"]["candidates"]["results"]   # Re-verify still works
-        assert acquired == ["SYN", "SYN"]               # prepared, then run again with the answer
+        assert acquired == ["SYN", "indexed", "SYN"]    # prepared and indexed once, then run again
+        assert done["result"]["trace"]["index_reused"] is True
 
         again = client.post("/api/projects/p/kaggle/results", json=results_file(batch, [answer])).json()
         assert again["imported"] == [] and again["skipped"] == [{"job_id": item["job_id"], "reason": "not_waiting"}]
@@ -205,3 +211,21 @@ def test_notebook_runner_sends_each_saved_request_unchanged_and_resumes(tmp_path
 def test_committed_notebook_matches_the_runner():
     assert build_notebook.NOTEBOOK.read_text(encoding="utf-8") == build_notebook.render(), \
         "run: python -m deploy.kaggle.build_notebook"
+
+
+@pytest.mark.integration
+def test_reused_index_only_when_it_holds_the_same_chunks(tmp_path):
+    document = fixture_document()
+    index = ChromaIndex("p", tmp_path / "db", TinyEncoder())
+
+    class Source:
+        def acquire(self, paper):
+            return document
+
+    pipeline = EvidencePipeline(Source(), index, QuotedFixtureLLM())
+    pipeline.reuse_index = True
+    first = pipeline.run(document.paper)
+    assert "index_reused" not in first.trace                     # nothing stored yet: indexed
+    assert pipeline.run(document.paper).trace["index_reused"] is True
+    index.replace_paper(document.paper.paper_id, index.all_chunks(document.paper.paper_id)[:-1])
+    assert "index_reused" not in pipeline.run(document.paper).trace   # stored text differs: rebuilt

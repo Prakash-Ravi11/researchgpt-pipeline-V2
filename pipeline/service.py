@@ -66,6 +66,9 @@ class EvidencePipeline:
             raise ValueError("context configuration unavailable")
         self.source, self.index, self.llm = source, index, llm
         self.on_stage = None  # optional callable(step); progress reporting only
+        # Opt-in: skip re-embedding when the index already holds exactly these
+        # chunks (a paper resumed with its Kaggle answer was indexed when prepared).
+        self.reuse_index = False
         self.retriever = {"five_query": FiveQueryRetriever, "hybrid": HybridRetriever, "hybrid_v2": HybridV2Retriever,
                           "table_aware_v1": TableAwareRetriever}[retrieval](index)
         self.context_builder = context_builder or (lambda cs: current_context(cs, max_words))
@@ -95,6 +98,16 @@ class EvidencePipeline:
                 self.on_stage(stage)
             except Exception:  # progress reporting must never fail a run
                 pass
+
+    def _index_holds(self, paper_id: str, chunks) -> bool:
+        """True if the index stores exactly these chunks (text, offsets, IDs) for the paper."""
+        stored = getattr(self.index, "all_chunks", None)
+        if stored is None:
+            return False
+        try:
+            return corpus_digest(stored(paper_id)) == corpus_digest(chunks)
+        except Exception:  # an unreadable index is simply rebuilt
+            return False
 
     def reask(self, paper: Paper, previous: ExtractedPaper, fields: list[str], base_job_id: str) -> ExtractedPaper:
         """Ask the model again for some fields of a finished quotation-mode result."""
@@ -148,7 +161,10 @@ class EvidencePipeline:
                     status="ABSTAINED", fields={f: [FieldValue(field=f, abstain_reason="no_accessible_text")] for f in self.fields}, trace=trace)
             stage, t = "indexing", time.perf_counter()
             self._report(stage)
-            self.index.replace_paper(paper.paper_id, chunks)
+            if self.reuse_index and self._index_holds(paper.paper_id, chunks):
+                trace["index_reused"] = True
+            else:
+                self.index.replace_paper(paper.paper_id, chunks)
             trace["stage_ms"][stage] = (time.perf_counter() - t) * 1000
             stage, t = "retrieval", time.perf_counter()
             self._report(stage)

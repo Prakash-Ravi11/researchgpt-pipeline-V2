@@ -1,5 +1,20 @@
 # Progress
 
+### Kaggle runner: reuse the saved index on import - 2026-12-26
+
+An imported paper runs again locally (the request check needs it), and that
+re-embedded the whole paper although it was indexed when prepared. Now
+`EvidencePipeline.reuse_index` (opt-in, set only for a run with an imported
+Kaggle answer) skips `replace_paper` when the index already holds exactly the
+same chunks (corpus SHA-256 of `all_chunks` equals the parsed chunks);
+otherwise it re-indexes as before. `trace.index_reused` records it.
+
+Validation: tests/test_kaggle_offload.py now 7 (index written once across
+prepare and import; reuse only when the stored chunks match, rebuilt after
+they change). Full suite 272 passed. Real paper (scratch copy, replayed
+answer, no model call): 36.2 s with reuse (indexing 0.2 s, retrieval 28.3 s
+incl. BGE-M3 load) vs 190.9 s rebuilding (indexing 183.5 s); both PARTIAL.
+
 ### Run Qwen on a free Kaggle GPU (opt-in Kaggle runner) - 2026-12-26
 
 Branch `feat/kaggle-offload`, created from `deploy/docker` with the user's

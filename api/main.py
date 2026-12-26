@@ -337,6 +337,8 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
                 # one, the answer is used only for the identical request.
                 llm.transport = (replay_transport(remote["request_sha256"], remote["response"])
                                  if remote else deferred_transport)
+                if remote and hasattr(pipeline, "reuse_index"):
+                    pipeline.reuse_index = True    # indexed when the paper was prepared
             if on_stage is not None:
                 try:
                     pipeline.on_stage = on_stage
