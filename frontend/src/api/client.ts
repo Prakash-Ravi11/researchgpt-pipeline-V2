@@ -17,6 +17,16 @@ export type ProjectSummary = Schemas['ProjectSummary']
 export type ReviewColumn = Schemas['ReviewColumn']
 export type CompareResponse = Schemas['CompareResponse']
 export type Retrieval = NonNullable<Schemas['CompareRequest']['retrieval']>
+export type ExtractionRunner = NonNullable<Schemas['CompareRequest']['extraction_runner']>
+export type KaggleImportResponse = Schemas['KaggleImportResponse']
+
+export const RUNNER_OPTIONS: { value: ExtractionRunner; label: string }[] = [
+  { value: 'local', label: 'This computer (Ollama, slow on CPU)' },
+  { value: 'kaggle', label: 'Kaggle GPU (free; you run a notebook)' },
+]
+
+/** Prepared here; the model answer comes from the Kaggle notebook. Not polled: it can take hours. */
+export const WAITING_KAGGLE = 'WAITING_KAGGLE'
 
 export const RETRIEVAL_OPTIONS: { value: Retrieval; label: string }[] = [
   { value: 'five_query', label: 'five_query (baseline)' },
@@ -26,6 +36,10 @@ export const RETRIEVAL_OPTIONS: { value: Retrieval; label: string }[] = [
 ]
 
 export const ACTIVE_JOB_STATES: ReadonlySet<string> = new Set(['QUEUED', 'RUNNING'])
+
+export function kaggleBatchUrl(projectId: string): string {
+  return `${API_BASE}/api/projects/${encodeURIComponent(projectId)}/kaggle/batch`
+}
 
 export function reviewDownloadUrl(projectId: string, format: 'docx' | 'md'): string {
   return `${API_BASE}/api/projects/${encodeURIComponent(projectId)}/review/download?format=${format}`
@@ -95,8 +109,10 @@ export function isActive(p: ReviewPaper): boolean {
 
 /** "Asking Qwen again (Features) · Extracting with Qwen (slowest step)" while a re-ask runs, else null. */
 export function reaskLabel(p: ReviewPaper, fieldLabels: Record<string, string>): string | null {
-  if (p.reask_status == null || !ACTIVE_JOB_STATES.has(p.reask_status)) return null
+  if (p.reask_status == null) return null
   const names = (p.reask_fields ?? []).map(f => fieldLabels[f] ?? f).join(', ')
+  if (p.reask_status === WAITING_KAGGLE) return `Asking Qwen again (${names}) · waiting for Kaggle`
+  if (!ACTIVE_JOB_STATES.has(p.reask_status)) return null
   if (p.reask_status === 'QUEUED') return `Asking Qwen again (${names}) · queued`
   const step = STEPS.find(([key]) => key === p.reask_stage)
   return `Asking Qwen again (${names})${step ? ` · ${step[1]}` : ''}`

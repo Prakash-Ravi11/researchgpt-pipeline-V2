@@ -182,6 +182,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/kaggle/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Kaggle Batch
+         * @description The model requests of a project's papers waiting for Kaggle, as one
+         *     file for the Kaggle notebook. Downloading it changes nothing.
+         */
+        get: operations["kaggle_batch_api_projects__project_id__kaggle_batch_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/kaggle/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Kaggle Results
+         * @description Import the Kaggle notebook's answers. Each answered paper is queued to
+         *     run again here with its answer, which is used only if the paper's model
+         *     request is unchanged; quotes are verified here as usual.
+         */
+        post: operations["kaggle_results_api_projects__project_id__kaggle_results_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/reask": {
         parameters: {
             query?: never;
@@ -320,6 +363,12 @@ export interface components {
              * @default 2026
              */
             end_year?: number;
+            /**
+             * Extraction Runner
+             * @default local
+             * @enum {string}
+             */
+            extraction_runner?: "local" | "kaggle";
             /**
              * Generation Profile
              * @default bounded
@@ -589,9 +638,51 @@ export interface components {
              * @default QUEUED
              * @enum {string}
              */
-            status?: "QUEUED" | "RUNNING" | "COMPLETE" | "PARTIAL" | "FAILED";
+            status?: "QUEUED" | "RUNNING" | "WAITING_KAGGLE" | "COMPLETE" | "PARTIAL" | "FAILED";
         } & {
             [key: string]: unknown;
+        };
+        /** KaggleAnswer */
+        KaggleAnswer: {
+            /** Error */
+            error?: string | null;
+            /** Job Id */
+            job_id: string;
+            /** Request Sha256 */
+            request_sha256: string;
+            /** Response */
+            response?: {
+                [key: string]: unknown;
+            } | null;
+            /** Seconds */
+            seconds?: number | null;
+        };
+        /** KaggleImportResponse */
+        KaggleImportResponse: {
+            /** Imported */
+            imported: string[];
+            /** Project Id */
+            project_id: string;
+            /** Skipped */
+            skipped?: {
+                [key: string]: string;
+            }[];
+        };
+        /** KaggleResults */
+        KaggleResults: {
+            /**
+             * Format
+             * @constant
+             */
+            format: "rgpt-kaggle-results-v1";
+            /** Project Id */
+            project_id: string;
+            /** Results */
+            results: components["schemas"]["KaggleAnswer"][];
+            /** Runner */
+            runner?: {
+                [key: string]: unknown;
+            };
         };
         /** Paper */
         Paper: {
@@ -671,6 +762,12 @@ export interface components {
              */
             extraction_mode?: "quotation" | "selection_v1";
             /**
+             * Extraction Runner
+             * @default local
+             * @enum {string}
+             */
+            extraction_runner?: "local" | "kaggle";
+            /**
              * Field Set
              * @default baseline
              * @enum {string}
@@ -733,6 +830,11 @@ export interface components {
             queued: number;
             /** Running */
             running: number;
+            /**
+             * Waiting
+             * @default 0
+             */
+            waiting?: number;
         };
         /** ReaskRequest */
         ReaskRequest: {
@@ -1047,7 +1149,7 @@ export interface operations {
         parameters: {
             query?: {
                 project_id?: string | null;
-                status?: ("QUEUED" | "RUNNING" | "COMPLETE" | "PARTIAL" | "FAILED") | null;
+                status?: ("QUEUED" | "RUNNING" | "WAITING_KAGGLE" | "COMPLETE" | "PARTIAL" | "FAILED") | null;
                 limit?: number;
             };
             header?: never;
@@ -1321,6 +1423,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CompareResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    kaggle_batch_api_projects__project_id__kaggle_batch_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    kaggle_results_api_projects__project_id__kaggle_results_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KaggleResults"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KaggleImportResponse"];
                 };
             };
             /** @description Validation Error */

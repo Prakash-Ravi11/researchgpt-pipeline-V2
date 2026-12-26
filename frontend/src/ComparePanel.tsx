@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
-import { api, errorMessage, RETRIEVAL_OPTIONS, type CompareResponse, type Retrieval } from './api/client'
+import { api, errorMessage, RETRIEVAL_OPTIONS, RUNNER_OPTIONS, type CompareResponse, type ExtractionRunner,
+  type Retrieval } from './api/client'
 
 const THIS_YEAR = new Date().getFullYear()
 const MAX_PAPERS = 20 // backend limit
@@ -15,9 +16,10 @@ export function ComparePanel({ projectId, onQueued, onSearching }: {
   const [endYear, setEndYear] = useState(Math.min(THIS_YEAR, 2026))
   const [limit, setLimit] = useState(10)
   const [retrieval, setRetrieval] = useState<Retrieval>('five_query')
+  const [runner, setRunner] = useState<ExtractionRunner>('local')
   const [busy, setBusy] = useState(false)
   // Kept with the project it was made for: the panel stays mounted across tabs and project switches.
-  const [outcome, setOutcome] = useState<{ projectId: string; data: CompareResponse } | null>(null)
+  const [outcome, setOutcome] = useState<{ projectId: string; data: CompareResponse; runner: ExtractionRunner } | null>(null)
   const result = outcome?.projectId === projectId ? outcome.data : null
   const [error, setError] = useState<string | null>(null)
 
@@ -28,10 +30,11 @@ export function ComparePanel({ projectId, onQueued, onSearching }: {
     try {
       const { data, error: apiError } = await api.POST('/api/projects/{project_id}/compare', {
         params: { path: { project_id: projectId } },
-        body: { query: query.trim(), limit, start_year: startYear, end_year: endYear, retrieval },
+        body: { query: query.trim(), limit, start_year: startYear, end_year: endYear, retrieval,
+                extraction_runner: runner },
       })
       if (!data) { setError(errorMessage(apiError)); return }
-      setOutcome({ projectId, data })
+      setOutcome({ projectId, data, runner })
       if (data.job_ids.length) onQueued()
     } catch {
       setError('API unreachable')
@@ -64,6 +67,11 @@ export function ComparePanel({ projectId, onQueued, onSearching }: {
             {RETRIEVAL_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
         </label>
+        <label>Run Qwen on
+          <select value={runner} onChange={e => setRunner(e.target.value as ExtractionRunner)}>
+            {RUNNER_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </label>
         <button type="submit" disabled={busy || !query.trim()}>
           {busy ? 'Finding base papers…' : 'Search and compare'}
         </button>
@@ -74,7 +82,9 @@ export function ComparePanel({ projectId, onQueued, onSearching }: {
         <div role="status">
           <p>
             {result.job_ids.length
-              ? `Queued ${result.job_ids.length} base papers for “${result.query}”. Results appear in the table as each finishes.`
+              ? outcome?.runner === 'kaggle'
+                ? `Queued ${result.job_ids.length} base papers for “${result.query}”. Each is prepared here, then waits for Kaggle: follow the steps in the Progress tab.`
+                : `Queued ${result.job_ids.length} base papers for “${result.query}”. Results appear in the table as each finishes.`
               : 'No papers with abstracts were found. Try a broader topic or year range.'}
             {(result.not_queued ?? []).length > 0 && ` ${result.not_queued!.length} could not be queued (${result.not_queued![0].reason}).`}
           </p>

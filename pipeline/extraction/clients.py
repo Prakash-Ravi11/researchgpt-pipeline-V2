@@ -90,7 +90,7 @@ class OllamaClient:
     def __init__(self, model: str = "qwen2.5:7b", base_url: str = "http://localhost:11434",
                  num_ctx: int = 8192, output_tokens: int = 768, timeout: float = 120, observer=None,
                  max_candidates_per_field: int | None = None, schema_factory=None,
-                 keep_complete_fields: bool = False):
+                 keep_complete_fields: bool = False, transport=None):
         self.model, self.base_url, self.num_ctx = model, base_url.rstrip("/"), num_ctx
         self.output_tokens, self.timeout = output_tokens, timeout
         self.observer = observer
@@ -100,6 +100,9 @@ class OllamaClient:
         # Opt-in: when the output hits the token limit, keep the fields that were
         # finished instead of failing (the baseline rejects any cut-off output).
         self.keep_complete_fields = keep_complete_fields
+        # Optional callable(payload) -> Ollama response JSON, used instead of
+        # the HTTP call (see pipeline.extraction.remote for the Kaggle runner).
+        self.transport = transport
 
     def complete(self, system: str, user: str) -> LLMResponse:
         started = time.perf_counter()
@@ -112,9 +115,12 @@ class OllamaClient:
             "options": {"temperature": 0, "seed": 42, "num_ctx": self.num_ctx, "num_predict": self.output_tokens}}
         if self.observer:
             self.observer("request", payload)
-        r = requests.post(self.base_url + "/api/chat", json=payload, timeout=self.timeout)
-        r.raise_for_status()
-        data = r.json()
+        if self.transport is not None:
+            data = self.transport(payload)
+        else:
+            r = requests.post(self.base_url + "/api/chat", json=payload, timeout=self.timeout)
+            r.raise_for_status()
+            data = r.json()
         if self.observer:
             self.observer("response", data)
         cut_off = data.get("done") and data.get("done_reason") == "length"

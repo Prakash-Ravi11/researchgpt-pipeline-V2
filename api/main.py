@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import base64
 import binascii
+import json
 import os
+import re
 import threading
 import uuid
 import zipfile
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from functools import lru_cache
 from typing import Literal
@@ -20,14 +23,15 @@ from pipeline.acquisition.source import LiteratureSource, from_bytes
 from pipeline.extraction.clients import HostedClient, OllamaClient
 from pipeline.extraction.context import revised_context, table_aware_context
 from pipeline.extraction.profiles import local_client
+from pipeline.extraction.remote import RemoteModelPending, deferred_transport, replay_transport
 from pipeline.retrieval.index import BGEEncoder, ChromaIndex
 from pipeline.extraction.prompt import FIELD_SETS
 from pipeline.service import EvidencePipeline, corpus_digest, result_status, verify_saved
 from shared.schemas import Chunk, ExtractedPaper, Job, Paper
 from pipeline.inference.packages import TrustedInputStore,PackageError,unpack_result,import_result
-from api.review import FINISHED, CancelResponse, DeleteProjectResponse, RetryResponse, Review, ProjectSummary, build_review, current_records, download_name, render_docx, render_markdown
+from api.review import FINISHED, UNFINISHED, CancelResponse, DeleteProjectResponse, RetryResponse, Review, ProjectSummary, build_review, current_records, download_name, render_docx, render_markdown
 from api.discovery import SELECTION_METHOD, BasePaperFinder, describe_discovery_error
-from api.jobs import CANCELLED, JobStore, JobWorker, ProjectBusy, QueueFull, current_job_id
+from api.jobs import CANCELLED, JobStore, JobWorker, ProjectBusy, QueueFull, WaitingForRemote, current_job_id
 
 
 QuoteMatching = Literal["strict_v1", "linebreak_hyphen_v1", "linebreak_hyphen_refs_v1", "quote_relocation_v1"]
@@ -57,6 +61,9 @@ class ProcessRequest(BaseModel):
     # fail (baseline): an answer cut off at the output limit fails the paper.
     # keep_complete_fields: keep the fields finished before the cut (compare uses it).
     cut_off_output: Literal["fail", "keep_complete_fields"] = "fail"
+    # local: Ollama on this computer. kaggle: the job is prepared here, then
+    # waits (WAITING_KAGGLE) for the model answer from the Kaggle notebook.
+    extraction_runner: Literal["local", "kaggle"] = "local"
 
     @model_validator(mode="after")
     def coherent_selection_context(self):
@@ -117,6 +124,8 @@ class CompareRequest(BaseModel):
     # bounded: one concise quotation per field within a 2048-token output cap,
     # which suits a comparison table with eleven fields.
     generation_profile: Literal["default", "bounded"] = "bounded"
+    # kaggle: prepare the papers here and run Qwen in the Kaggle notebook.
+    extraction_runner: Literal["local", "kaggle"] = "local"
 
 
 class CompareResponse(BaseModel):
@@ -133,6 +142,38 @@ class DiscoverRequest(BaseModel):
     limit: int = Field(default=5, ge=1, le=20)
     start_year: int = Field(default=1900, ge=1600)
     end_year: int = Field(default=2026, le=2100)
+
+
+KAGGLE_BATCH_FORMAT = "rgpt-kaggle-batch-v1"
+KAGGLE_RESULTS_FORMAT = "rgpt-kaggle-results-v1"
+
+
+class KaggleAnswer(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    job_id: str = Field(min_length=1, max_length=64)
+    request_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    response: dict | None = None        # Ollama's /api/chat response, unchanged
+    error: str | None = Field(default=None, max_length=2000)
+    seconds: float | None = None
+
+
+class KaggleResults(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    format: Literal["rgpt-kaggle-results-v1"]
+    project_id: str = Field(min_length=1, max_length=200)
+    runner: dict = Field(default_factory=dict)   # Ollama version, GPU name
+    results: list[KaggleAnswer] = Field(max_length=500)
+
+
+class KaggleImportResponse(BaseModel):
+    project_id: str
+    imported: list[str]
+    skipped: list[dict[str, str]] = Field(default_factory=list)
+
+
+def _runner_info(runner: dict) -> dict[str, str]:
+    """The few runner facts kept in each paper's trace, as short strings."""
+    return {k: str(runner[k])[:200] for k in ("ollama_version", "gpu", "platform") if runner.get(k) is not None}
 
 
 class InferenceImportRequest(BaseModel):
@@ -278,7 +319,7 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
             return data
         return None
 
-    def execute(req, data, on_stage=None):
+    def execute(req, data, on_stage=None, remote=None):
         with execution_lock:
             document = from_bytes(req.paper, data, req.representation) if data is not None else None
             if document is not None and document.paper.acquisition_status == "FAILED":
@@ -288,6 +329,14 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
                 pipeline = pipeline_factory(req)
             except Exception as exc:
                 raise HTTPException(503, {"stage": "configuration", "code": type(exc).__name__}) from exc
+            if req.extraction_runner == "kaggle":
+                llm = getattr(pipeline, "llm", None)
+                if not hasattr(llm, "transport"):
+                    raise HTTPException(503, {"stage": "configuration", "code": "kaggle_needs_ollama_client"})
+                # Without an imported answer the model call pauses the job; with
+                # one, the answer is used only for the identical request.
+                llm.transport = (replay_transport(remote["request_sha256"], remote["response"])
+                                 if remote else deferred_transport)
             if on_stage is not None:
                 try:
                     pipeline.on_stage = on_stage
@@ -308,12 +357,25 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
 
     @app.post("/api/papers/process", response_model=ExtractedPaper)
     def process_paper(req: ProcessRequest):
+        if req.extraction_runner != "local":
+            raise HTTPException(422, "the Kaggle runner works through the job queue (POST /api/jobs)")
         return execute(req, validate_request(req))
 
     def work(request_json, data):
         req = ProcessRequest.model_validate_json(request_json)
         job_id = current_job_id()
-        result = execute(req, data, (lambda stage: job_store.set_stage(job_id, stage)) if job_id else None)
+        remote = None
+        if req.extraction_runner == "kaggle" and job_id:
+            saved = job_store.remote_response(job_id)
+            remote = json.loads(saved) if saved else None
+        try:
+            result = execute(req, data, (lambda stage: job_store.set_stage(job_id, stage)) if job_id else None, remote)
+        except RemoteModelPending as pending:
+            raise WaitingForRemote(json.dumps({"request_sha256": pending.request_sha256,
+                                               "request": pending.request})) from None
+        if remote:
+            result.trace["extraction_runner"] = {"runner": "kaggle", "request_sha256": remote["request_sha256"],
+                                                 "model_seconds": remote.get("seconds"), **remote.get("runner", {})}
         status = "FAILED" if result.status.endswith("FAILED") else (
             "COMPLETE" if result.status == "COMPLETE" else "PARTIAL")
         return status, result, None
@@ -354,7 +416,8 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
                                                       generation_profile=req.generation_profile,
                                                       field_set="comparison_v1",
                                                       quote_matching="quote_relocation_v1",
-                                                      cut_off_output="keep_complete_fields")).job_id)
+                                                      cut_off_output="keep_complete_fields",
+                                                      extraction_runner=req.extraction_runner)).job_id)
             except QueueFull:
                 not_queued.append({"paper_id": paper.paper_id, "reason": "job queue is full"})
         if job_ids:
@@ -364,7 +427,7 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
 
     @app.get("/api/jobs", response_model=list[Job])
     def list_jobs(project_id: str | None = Query(default=None, max_length=200),
-                  status: Literal["QUEUED", "RUNNING", "COMPLETE", "PARTIAL", "FAILED"] | None = None,
+                  status: Literal["QUEUED", "RUNNING", "WAITING_KAGGLE", "COMPLETE", "PARTIAL", "FAILED"] | None = None,
                   limit: int = Query(default=50, ge=1, le=200)):
         # Newest first; results are omitted here. Fetch a single job for its result.
         return job_store.list(project_id=project_id, status=status, limit=limit)
@@ -416,7 +479,7 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
         record = entry["record"]
         if record["status"] not in FINISHED or not record["result_json"]:
             raise HTTPException(409, "the paper has no finished result to build on")
-        if entry["reask"] is not None and entry["reask"]["status"] in ("QUEUED", "RUNNING"):
+        if entry["reask"] is not None and entry["reask"]["status"] in UNFINISHED:
             raise HTTPException(409, "this paper is already being asked again")
         request = ProcessRequest.model_validate_json(record["request_json"])
         if request.extraction_mode != "quotation":
@@ -487,6 +550,57 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
             job_store.record_finished(job, new_request.model_dump_json(), status, new)
             out.reverified_job_ids.append(job.job_id)
         if out.rerun_job_ids:
+            worker.notify()
+        return out
+
+    @app.get("/api/projects/{project_id}/kaggle/batch",
+             responses={200: {"content": {"application/json": {}}}})
+    def kaggle_batch(project_id: str):
+        """The model requests of a project's papers waiting for Kaggle, as one
+        file for the Kaggle notebook. Downloading it changes nothing."""
+        waiting = job_store.waiting_requests(project_id)
+        if not waiting:
+            raise HTTPException(404, "no papers in this project are waiting for Kaggle")
+        items = []
+        for row in waiting:
+            saved = json.loads(row["remote_request"])
+            items.append({"job_id": row["job_id"], "request_sha256": saved["request_sha256"],
+                          "request": saved["request"]})
+        body = {"format": KAGGLE_BATCH_FORMAT, "project_id": project_id,
+                "created_at": datetime.now(timezone.utc).isoformat(), "items": items}
+        name = re.sub(r"[^A-Za-z0-9._-]+", "-", project_id).strip("-") or "project"
+        return Response(json.dumps(body, ensure_ascii=False), media_type="application/json", headers={
+            "Content-Disposition": f'attachment; filename="rgpt-kaggle-batch-{name}.json"'})
+
+    @app.post("/api/projects/{project_id}/kaggle/results", response_model=KaggleImportResponse, status_code=202)
+    def kaggle_results(project_id: str, body: KaggleResults):
+        """Import the Kaggle notebook's answers. Each answered paper is queued to
+        run again here with its answer, which is used only if the paper's model
+        request is unchanged; quotes are verified here as usual."""
+        if body.project_id != project_id:
+            raise HTTPException(422, f"these results belong to project {body.project_id!r}")
+        waiting = {row["job_id"]: json.loads(row["remote_request"])["request_sha256"]
+                   for row in job_store.waiting_requests(project_id)}
+        runner = _runner_info(body.runner)
+        out = KaggleImportResponse(project_id=project_id, imported=[])
+        for answer in body.results:
+            skip = lambda reason: out.skipped.append({"job_id": answer.job_id, "reason": reason})
+            if answer.job_id not in waiting:
+                skip("not_waiting")                 # already imported, cancelled or another project's
+            elif waiting[answer.job_id] != answer.request_sha256:
+                skip("request_mismatch")
+            elif answer.error or answer.response is None:
+                skip("kaggle_error")                # stays waiting; run the notebook again
+            elif (not isinstance((answer.response.get("message") or {}).get("content"), str)
+                  or answer.response.get("done") is not True):
+                skip("invalid_response")
+            elif job_store.resume_with_remote(answer.job_id, project_id, json.dumps(
+                    {"request_sha256": answer.request_sha256, "response": answer.response,
+                     "seconds": answer.seconds, "runner": runner})):
+                out.imported.append(answer.job_id)
+            else:
+                skip("not_waiting")
+        if out.imported:
             worker.notify()
         return out
 

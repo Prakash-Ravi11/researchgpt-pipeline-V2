@@ -1,9 +1,17 @@
-import { useState } from 'react'
-import { api, errorMessage, stepLabel, type Review } from './api/client'
+import { useState, type ChangeEvent } from 'react'
+import { api, errorMessage, kaggleBatchUrl, stepLabel, type Review } from './api/client'
 
 // CANCELLED is shown apart from FAILED: the backend stores a cancelled paper as
 // FAILED with error cancelled_by_user, but it is the user's choice, not a failure.
-const STATES = ['QUEUED', 'RUNNING', 'COMPLETE', 'PARTIAL', 'FAILED', 'CANCELLED'] as const
+const STATES = ['QUEUED', 'RUNNING', 'WAITING_KAGGLE', 'COMPLETE', 'PARTIAL', 'FAILED', 'CANCELLED'] as const
+const STATE_TEXT: Record<string, string> = { WAITING_KAGGLE: 'waiting for Kaggle' }
+const stateText = (s: string) => STATE_TEXT[s] ?? s.toLowerCase()
+const SKIP_TEXT: Record<string, string> = {
+  not_waiting: 'already imported, cancelled or not in this project',
+  request_mismatch: 'from a different batch',
+  kaggle_error: 'failed on Kaggle (still waiting; run the notebook again)',
+  invalid_response: 'unfinished answer (still waiting)',
+}
 const CANCELLED_ERROR = 'cancelled_by_user'
 const shownStatus = (p: Review['papers'][number]) =>
   p.job_status === 'FAILED' && p.job_error === CANCELLED_ERROR ? 'CANCELLED' : p.job_status
@@ -44,6 +52,28 @@ export function ProgressPanel({ review, onChanged }: { review: Review; onChanged
       setMessage('API unreachable')
     } finally { setBusy(false) }
   }
+  async function importKaggle(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''               // the same file can be chosen again
+    if (!file) return
+    setBusy(true); setMessage(null)
+    try {
+      let body
+      try { body = JSON.parse(await file.text()) } catch { setMessage(`${file.name} is not a JSON file.`); return }
+      const { data, error } = await api.POST('/api/projects/{project_id}/kaggle/results', {
+        params: { path: { project_id: review.project_id } }, body,
+      })
+      if (!data) { setMessage(errorMessage(error)); return }
+      const skipped = Object.entries((data.skipped ?? []).reduce<Record<string, number>>(
+        (n, s) => ({ ...n, [s.reason]: (n[s.reason] ?? 0) + 1 }), {}))
+        .map(([reason, n]) => `${n} skipped: ${SKIP_TEXT[reason] ?? reason}`).join('; ')
+      setMessage(`Imported ${data.imported.length} answer(s); those papers are being verified now.${skipped ? ' ' + skipped + '.' : ''}`)
+      onChanged()
+    } catch {
+      setMessage('API unreachable')
+    } finally { setBusy(false) }
+  }
+
   const total = review.papers.length
   const done = counts.COMPLETE + counts.PARTIAL + counts.FAILED + counts.CANCELLED
   const percent = total ? Math.round((done / total) * 100) : 0
@@ -56,8 +86,24 @@ export function ProgressPanel({ review, onChanged }: { review: Review; onChanged
       </div>
       <p>{done} of {total} papers finished ({percent}%)</p>
       <ul className="chips">
-        {STATES.map(s => <li key={s} className={`chip chip-${s.toLowerCase()}`}>{s.toLowerCase()} {counts[s]}</li>)}
+        {STATES.map(s => <li key={s} className={`chip chip-${s.toLowerCase()}`}>{stateText(s)} {counts[s]}</li>)}
       </ul>
+      {counts.WAITING_KAGGLE > 0 && (
+        <div className="kaggle-steps">
+          <strong>{counts.WAITING_KAGGLE} paper(s) are prepared and waiting for Kaggle</strong>
+          <ol>
+            <li><a href={kaggleBatchUrl(review.project_id)} download>Download the Kaggle batch</a> (one file for all waiting papers).</li>
+            <li>On Kaggle, create a notebook from <code>deploy/kaggle/ollama_batch.ipynb</code>, turn on a GPU and Internet,
+              upload the batch file as a private input, and choose <em>Run All</em>.</li>
+            <li>Download <code>rgpt-kaggle-results-….json</code> from the notebook’s Output panel, then
+              <label className="file-button"> import it here
+                <input type="file" accept=".json,application/json" disabled={busy} onChange={importKaggle} />
+              </label>.
+            </li>
+          </ol>
+          <p className="muted">Paper text goes to Kaggle. Quotes are still checked on this computer after import.</p>
+        </div>
+      )}
       {(counts.FAILED > 0 || counts.CANCELLED > 0) && (
         <div className="cancel-row">
           {counts.FAILED > 0 &&
@@ -66,12 +112,12 @@ export function ProgressPanel({ review, onChanged }: { review: Review; onChanged
             <button type="button" disabled={busy} onClick={() => retryFailed(true)}>Re-queue {counts.CANCELLED} cancelled</button>}
         </div>
       )}
-      {counts.QUEUED > 0 && (
+      {counts.QUEUED + counts.WAITING_KAGGLE > 0 && (
         <div className="cancel-row">
           {!confirming
-            ? <button type="button" onClick={() => setConfirming(true)}>Cancel {counts.QUEUED} queued</button>
+            ? <button type="button" onClick={() => setConfirming(true)}>Cancel {counts.QUEUED + counts.WAITING_KAGGLE} not started</button>
             : <>
-                <span>Cancel {counts.QUEUED} queued paper(s)? {counts.RUNNING > 0 && 'The running paper will still finish.'}</span>
+                <span>Cancel {counts.QUEUED} queued paper(s){counts.WAITING_KAGGLE > 0 && ` and ${counts.WAITING_KAGGLE} waiting for Kaggle`}? {counts.RUNNING > 0 && 'The running paper will still finish.'}</span>
                 <button type="button" className="danger" disabled={busy} onClick={cancelQueued}>Yes, cancel them</button>
                 <button type="button" disabled={busy} onClick={() => setConfirming(false)}>Keep them</button>
               </>}
@@ -87,7 +133,7 @@ export function ProgressPanel({ review, onChanged }: { review: Review; onChanged
               <td>{p.paper.title || p.paper.paper_id}</td>
               <td>{p.retrieval}</td>
               <td>
-                <span className={`chip chip-${shownStatus(p).toLowerCase()}`}>{shownStatus(p).toLowerCase()}</span>
+                <span className={`chip chip-${shownStatus(p).toLowerCase()}`}>{stateText(shownStatus(p))}</span>
                 {stepLabel(p) && <div className="muted step">{stepLabel(p)}</div>}
               </td>
               <td>{p.job_error === CANCELLED_ERROR ? 'cancelled' : p.job_error ?? (p.extraction_status ? `${p.extraction_status} · ${p.acquisition_status}` : '')}</td>

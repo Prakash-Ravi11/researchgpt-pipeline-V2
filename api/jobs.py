@@ -22,7 +22,7 @@ from typing import Callable, Iterator
 from shared.schemas import ExtractedPaper, Job
 
 # Columns added after the first release; older databases gain them on open.
-_ADDED_COLUMNS = {"stage": "TEXT", "stage_at": "TEXT"}
+_ADDED_COLUMNS = {"stage": "TEXT", "stage_at": "TEXT", "remote_request": "TEXT", "remote_response": "TEXT"}
 _JOB_COLUMNS = "job_id, project_id, status, created_at, started_at, stage, stage_at, error"
 _current = threading.local()
 
@@ -34,6 +34,17 @@ def current_job_id() -> str | None:
 ACTIVE = ("QUEUED", "RUNNING")
 INTERRUPTED = "interrupted_by_restart"
 CANCELLED = "cancelled_by_user"
+# Prepared locally; its model call waits for the Kaggle notebook's answer.
+WAITING = "WAITING_KAGGLE"
+
+
+class WaitingForRemote(Exception):
+    """Raised by a job's run function: park the job until its model answer
+    is imported. ``request_json`` is the model request to send."""
+
+    def __init__(self, request_json: str):
+        super().__init__("waiting for a remote model answer")
+        self.request_json = request_json
 
 
 class ProjectBusy(RuntimeError):
@@ -178,13 +189,42 @@ class JobStore:
     def cancel_queued(self, project_id: str) -> int:
         """Fail a project's not-yet-started jobs, so the worker skips them.
 
-        A RUNNING job is left alone: its model call cannot be stopped cleanly.
-        A job claimed at the same moment is RUNNING by then and unaffected."""
+        Jobs waiting for Kaggle count as not started. A RUNNING job is left
+        alone: its model call cannot be stopped cleanly. A job claimed at the
+        same moment is RUNNING by then and unaffected."""
         with self._connect() as conn:
             cursor = conn.execute(
                 "UPDATE jobs SET status='FAILED', error=?, finished_at=?, document=NULL "
-                "WHERE project_id=? AND status='QUEUED'", (CANCELLED, _now(), project_id))
+                "WHERE project_id=? AND status IN ('QUEUED', ?)", (CANCELLED, _now(), project_id, WAITING))
             return cursor.rowcount
+
+    def wait_for_remote(self, job_id: str, request_json: str) -> None:
+        """Park a running job until its model answer is imported. The uploaded
+        document (if any) is kept, because the job runs again on import."""
+        with self._connect() as conn:
+            conn.execute("UPDATE jobs SET status=?, remote_request=?, remote_response=NULL, stage='waiting_for_kaggle', "
+                         "stage_at=? WHERE job_id=? AND status='RUNNING'", (WAITING, request_json, _now(), job_id))
+
+    def waiting_requests(self, project_id: str) -> list[dict]:
+        """A project's jobs waiting for Kaggle, oldest first, with their model requests."""
+        with self._connect() as conn:
+            rows = conn.execute("SELECT job_id, remote_request FROM jobs WHERE project_id=? AND status=? "
+                                "ORDER BY created_at, rowid", (project_id, WAITING)).fetchall()
+        return [dict(row) for row in rows]
+
+    def resume_with_remote(self, job_id: str, project_id: str, response_json: str) -> bool:
+        """Queue a waiting job again with its imported model answer. False if
+        the job is not a waiting job of this project (nothing is changed)."""
+        with self._connect() as conn:
+            cursor = conn.execute("UPDATE jobs SET status='QUEUED', remote_response=?, stage=NULL, stage_at=NULL "
+                                  "WHERE job_id=? AND project_id=? AND status=?",
+                                  (response_json, job_id, project_id, WAITING))
+            return cursor.rowcount == 1
+
+    def remote_response(self, job_id: str) -> str | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT remote_response FROM jobs WHERE job_id=?", (job_id,)).fetchone()
+        return None if row is None else row["remote_response"]
 
     def set_stage(self, job_id: str, stage: str) -> None:
         """Record the pipeline step a running job has reached."""
@@ -223,7 +263,7 @@ class JobStore:
                 "COUNT(DISTINCT json_extract(request_json, '$.paper.paper_id')) AS papers, "
                 "SUM(status='QUEUED') AS queued, SUM(status='RUNNING') AS running, "
                 "SUM(status='COMPLETE') AS complete, SUM(status='PARTIAL') AS partial, "
-                "SUM(status='FAILED') AS failed, MAX(created_at) AS last_created_at "
+                "SUM(status='FAILED') AS failed, SUM(status='WAITING_KAGGLE') AS waiting, MAX(created_at) AS last_created_at "
                 "FROM jobs GROUP BY project_id ORDER BY last_created_at DESC, project_id LIMIT ?",
                 (limit,)).fetchall()
         return [dict(row) for row in rows]
@@ -336,6 +376,9 @@ class JobWorker:
             _current.job_id = job_id
             try:
                 status, result, error = self.run(request_json, document)
+            except WaitingForRemote as waiting:
+                self.store.wait_for_remote(job_id, waiting.request_json)
+                continue
             except Exception as exc:  # recorded on the job, never raised out of the worker
                 status, result, error = "FAILED", None, type(exc).__name__
             finally:

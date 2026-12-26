@@ -28,6 +28,15 @@
             "title": "End Year",
             "type": "integer"
           },
+          "extraction_runner": {
+            "default": "local",
+            "enum": [
+              "local",
+              "kaggle"
+            ],
+            "title": "Extraction Runner",
+            "type": "string"
+          },
           "generation_profile": {
             "default": "bounded",
             "enum": [
@@ -698,6 +707,7 @@
             "enum": [
               "QUEUED",
               "RUNNING",
+              "WAITING_KAGGLE",
               "COMPLETE",
               "PARTIAL",
               "FAILED"
@@ -711,6 +721,128 @@
           "project_id"
         ],
         "title": "Job",
+        "type": "object"
+      },
+      "KaggleAnswer": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "job_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Job Id",
+            "type": "string"
+          },
+          "request_sha256": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Request Sha256",
+            "type": "string"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          }
+        },
+        "required": [
+          "job_id",
+          "request_sha256"
+        ],
+        "title": "KaggleAnswer",
+        "type": "object"
+      },
+      "KaggleImportResponse": {
+        "properties": {
+          "imported": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Imported",
+            "type": "array"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "skipped": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Skipped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "project_id",
+          "imported"
+        ],
+        "title": "KaggleImportResponse",
+        "type": "object"
+      },
+      "KaggleResults": {
+        "properties": {
+          "format": {
+            "const": "rgpt-kaggle-results-v1",
+            "title": "Format",
+            "type": "string"
+          },
+          "project_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Project Id",
+            "type": "string"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/KaggleAnswer"
+            },
+            "maxItems": 500,
+            "title": "Results",
+            "type": "array"
+          },
+          "runner": {
+            "additionalProperties": true,
+            "title": "Runner",
+            "type": "object"
+          }
+        },
+        "required": [
+          "format",
+          "project_id",
+          "results"
+        ],
+        "title": "KaggleResults",
         "type": "object"
       },
       "Paper": {
@@ -870,6 +1002,15 @@
             "title": "Extraction Mode",
             "type": "string"
           },
+          "extraction_runner": {
+            "default": "local",
+            "enum": [
+              "local",
+              "kaggle"
+            ],
+            "title": "Extraction Runner",
+            "type": "string"
+          },
           "field_set": {
             "default": "baseline",
             "enum": [
@@ -1001,6 +1142,11 @@
           },
           "running": {
             "title": "Running",
+            "type": "integer"
+          },
+          "waiting": {
+            "default": 0,
+            "title": "Waiting",
             "type": "integer"
           }
         },
@@ -1788,6 +1934,7 @@
                   "enum": [
                     "QUEUED",
                     "RUNNING",
+                    "WAITING_KAGGLE",
                     "COMPLETE",
                     "PARTIAL",
                     "FAILED"
@@ -2173,6 +2320,94 @@
           }
         },
         "summary": "Compare"
+      }
+    },
+    "/api/projects/{project_id}/kaggle/batch": {
+      "get": {
+        "description": "The model requests of a project's papers waiting for Kaggle, as one\nfile for the Kaggle notebook. Downloading it changes nothing.",
+        "operationId": "kaggle_batch_api_projects__project_id__kaggle_batch_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Kaggle Batch"
+      }
+    },
+    "/api/projects/{project_id}/kaggle/results": {
+      "post": {
+        "description": "Import the Kaggle notebook's answers. Each answered paper is queued to\nrun again here with its answer, which is used only if the paper's model\nrequest is unchanged; quotes are verified here as usual.",
+        "operationId": "kaggle_results_api_projects__project_id__kaggle_results_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KaggleResults"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KaggleImportResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Kaggle Results"
       }
     },
     "/api/projects/{project_id}/reask": {

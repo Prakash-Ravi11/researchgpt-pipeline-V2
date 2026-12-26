@@ -35,6 +35,12 @@ th, td { text-align: left; border-bottom: 1px solid #eee; padding: 6px; vertical
 .chip-partial { background: #fdf1d8; color: #7a5200; }
 .chip-failed { background: #fbe3e3; color: #8a1c1c; }
 .chip-cancelled { background: #eee; color: #555; }
+.chip-waiting_kaggle { background: #e8f0fe; color: #1a4a8a; }
+.kaggle-steps { border: 1px solid #c9d8f0; background: #f5f8fd; border-radius: 6px; padding: 8px 14px; margin: 12px 0; }
+.kaggle-steps ol { margin: 6px 0; padding-left: 20px; }
+.kaggle-steps li { margin: 4px 0; }
+.file-button { display: inline; cursor: pointer; color: #1a4a8a; text-decoration: underline; }
+.file-button input { display: none; }
 .table-scroll { overflow-x: auto; }
 table.review { min-width: 1900px; }
 table.review td { width: 180px; }

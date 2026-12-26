@@ -217,7 +217,7 @@ class ExtractedPaper(Contract):
 class Job(Contract):
     job_id: str
     project_id: str
-    status: Literal["QUEUED", "RUNNING", "COMPLETE", "PARTIAL", "FAILED"] = "QUEUED"
+    status: Literal["QUEUED", "RUNNING", "WAITING_KAGGLE", "COMPLETE", "PARTIAL", "FAILED"] = "QUEUED"
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     result: ExtractedPaper | None = None
     error: str | None = None

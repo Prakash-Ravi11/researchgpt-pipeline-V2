@@ -1,5 +1,61 @@
 # Progress
 
+### Run Qwen on a free Kaggle GPU (opt-in Kaggle runner) - 2026-12-26
+
+Branch `feat/kaggle-offload`, created from `deploy/docker` with the user's
+approval. The laptop has no NVIDIA GPU (i7-1360P, 16 GB, Iris Xe; Ollama
+reports size_vram 0), so Qwen takes about 15 min per paper. The user chose
+the free option, Kaggle, as a batch export and import (no tunnel to Kaggle).
+
+Change (local runs unchanged; `extraction_runner` defaults to `local`):
+- `pipeline/extraction/remote.py`: `request_digest` (SHA-256 of canonical
+  JSON), `RemoteModelPending` (a BaseException, so the pipeline and re-ask
+  do not turn the pause into a failure), `deferred_transport`,
+  `replay_transport` (raises `RemoteRequestChanged` unless the rebuilt
+  request is identical). `OllamaClient(transport=...)` replaces the HTTP call.
+- Jobs: new status `WAITING_KAGGLE`, columns `remote_request` and
+  `remote_response`; the worker parks a job on `WaitingForRemote`.
+  Waiting jobs survive restarts, count in `ProjectSummary.waiting`, and
+  "cancel queued" cancels them too.
+- API: `extraction_runner` on ProcessRequest and CompareRequest;
+  `GET /api/projects/{id}/kaggle/batch` (one JSON file),
+  `POST /api/projects/{id}/kaggle/results` (checks project, waiting job and
+  request SHA-256; failed or unfinished answers leave the paper waiting).
+  Imported papers run again locally with the answer and are verified as
+  usual; `trace.extraction_runner` records the runner, request SHA-256,
+  Ollama version, GPU and model seconds. `/api/papers/process` refuses the
+  Kaggle runner (422).
+- `deploy/kaggle/run_batch.py` (stdlib only) and the generated notebook
+  `deploy/kaggle/ollama_batch.ipynb` (`python -m deploy.kaggle.build_notebook`):
+  installs Ollama 0.40.22, sends each saved request unchanged, rewrites the
+  results file after every paper, skips answered papers when run again,
+  warns if the model runs on the CPU.
+- Frontend: "Run Qwen on" in Search and compare; in the Progress tab, a
+  waiting-for-Kaggle count, the three steps, batch download and results
+  import. Guide: docs/KAGGLE.md.
+
+Validation:
+- tests/test_kaggle_offload.py (6, fixtures and a fake Ollama HTTP server):
+  wait, batch, import, verified result and runner trace; rejected answers
+  leave the paper waiting; restart; replay only for the identical request;
+  runner sends requests unchanged and resumes; notebook matches the runner.
+  Full suite 271 passed. Frontend lint clean, typecheck and build OK;
+  OpenAPI and types regenerated.
+- Real end to end on this computer (scratch backend on port 8010 with its own
+  data; local Ollama standing in for Kaggle's GPU): arXiv survey
+  "Evaluation of Retrieval-Augmented Generation: A Survey", hybrid_v2.
+  The paper reached WAITING_KAGGLE. The runner answered in 630.4 s on the CPU
+  and printed the CPU warning as designed. Import accepted it. The rebuilt
+  request matched (d796f8b4...), extraction took 0 s, the result was PARTIAL
+  with 4 of 11 fields verified (objective, datasets, future_scope, features).
+  The second pass took about 2 min (indexing 120.5 s); the first pass took
+  about 90 min from queued to waiting, cause not found in the logs.
+- **Not yet run on Kaggle itself**: the notebook's install and GPU cells are
+  untested until the user runs them.
+
+Next: the user runs the notebook on Kaggle with a real batch; restart the
+local backend and rebuild Docker to get the feature.
+
 ### Delete a project; project list counts papers, not jobs - 2026-12-21
 
 `DELETE /api/projects/{id}`: one SQLite transaction deletes the project's jobs

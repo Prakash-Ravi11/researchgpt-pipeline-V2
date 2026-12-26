@@ -73,6 +73,7 @@ class ProjectSummary(BaseModel):
     complete: int
     partial: int
     failed: int
+    waiting: int = 0         # prepared, waiting for the Kaggle notebook's answers
     last_created_at: datetime
 
 
@@ -132,6 +133,8 @@ def _when(value: str | None) -> datetime | None:
 
 
 FINISHED = ("COMPLETE", "PARTIAL")
+# Not finished yet: in the queue, running, or waiting for the Kaggle notebook.
+UNFINISHED = ("QUEUED", "RUNNING", "WAITING_KAGGLE")
 
 
 def current_records(records: list[dict]) -> dict[str, dict]:
@@ -210,9 +213,9 @@ def column_values(p: ReviewPaper, column: ReviewColumn) -> list[FieldValue]:
 
 def cell_state(p: ReviewPaper, column: ReviewColumn) -> str:
     """verified | no_evidence | not_in_field_set | not_extracted | pending | reasking"""
-    if p.job_status in ("QUEUED", "RUNNING"):
+    if p.job_status in UNFINISHED:
         return "pending"
-    if p.reask_status in ("QUEUED", "RUNNING") and set(column.fields) & set(p.reask_fields):
+    if p.reask_status in UNFINISHED and set(column.fields) & set(p.reask_fields):
         return "reasking"
     if not was_extracted(p):
         return "not_extracted"
@@ -274,6 +277,8 @@ def location(value: FieldValue) -> str:
 def _status_line(p: ReviewPaper) -> str:
     if p.job_status == "RUNNING" and p.job_stage:
         return f"running ({p.job_stage})"
+    if p.job_status == "WAITING_KAGGLE":
+        return "waiting for Kaggle"
     if p.job_status in ("QUEUED", "RUNNING"):
         return p.job_status.lower()
     if p.job_status == "FAILED":

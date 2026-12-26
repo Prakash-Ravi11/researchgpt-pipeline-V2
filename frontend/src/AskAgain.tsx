@@ -44,13 +44,14 @@ export function AskAgain({ projectId, paper, column, fieldLabels, onChanged }: {
     } finally { setBusy(false) }
   }
 
-  const reasking = paper.reask_status != null && (paper.reask_status === 'QUEUED' || paper.reask_status === 'RUNNING')
+  const reasking = paper.reask_status != null && ['QUEUED', 'RUNNING', 'WAITING_KAGGLE'].includes(paper.reask_status)
   if (!fields.length && !last) return null
   return (
     <div className="ask-again">
       {last && <p className="muted">{last}</p>}
       {reasking
-        ? <p className="muted">Asking Qwen again for {names(paper.reask_fields ?? [])}…</p>
+        ? <p className="muted">Asking Qwen again for {names(paper.reask_fields ?? [])}
+            {paper.reask_status === 'WAITING_KAGGLE' ? ' · waiting for Kaggle (see the Progress tab)' : '…'}</p>
         : fields.length > 0 && FINISHED.has(paper.job_status) && !isActive(paper) && (
           <button onClick={ask} disabled={busy}
                   title="New Qwen call for these fields only, with passages chosen for them and the reason the last answer was rejected">

@@ -77,6 +77,14 @@ docker-compose up --build -d    # or: docker compose up --build -d
 - Passed through when set: `OPENALEX_API_KEY`, `RGPT_LLM_MODEL`,
   `RGPT_LLM_TIMEOUT`.
 
+## Free GPU on Kaggle
+
+Choose **Run Qwen on: Kaggle GPU** in Search and compare. Papers are prepared
+on this computer and wait; the Progress tab downloads one batch file, the
+notebook `deploy/kaggle/ollama_batch.ipynb` answers it on Kaggle's GPU, and
+the results file is imported back and verified here. See
+[docs/KAGGLE.md](docs/KAGGLE.md).
+
 ## Verification
 
 The six-paper runner uses the predecessor's ordered Level 2 selection in
