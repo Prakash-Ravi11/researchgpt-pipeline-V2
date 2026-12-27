@@ -77,8 +77,9 @@ def test_each_column_gets_passages_and_bibliography_entries_stay_out(tmp_path):
     assert "P:18#0" not in ids and {"chunk_id": "P:18#0", "reason": "bibliography_entry"} in retriever.exclusion_trace
     # Small corpus: a column whose best passages another column already took picks nothing new.
     assert set(retriever.field_trace) <= set(FIELD_SETS["comparison_v1"]) and len(retriever.field_trace) >= 6
-    # Results prefers the results section: its first pick is the passage under "3.2 Main Findings".
-    assert retriever.field_trace["results"][0] == "P:10#0"
+    # Results prefers the results section: its first pick is a passage under "3.2 Main Findings"
+    # (which one depends on tie order: the test encoder gives most passages equal scores).
+    assert retriever.field_trace["results"][0] in {"P:10#0", "P:11#0"}
     assert retriever.field_trace["future_scope"][0] == "P:13#0"
     assert {"chunk_id": "P:15#0", "reason": "acknowledgments"} in retriever.exclusion_trace
     # Columns take turns in field-set order: the first column's best passage comes first.

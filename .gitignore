@@ -43,3 +43,6 @@ request.json
 /kaggle-outputs/
 /models/
 /model-cache/
+
+# Kaggle batch and results files hold paper text
+rgpt-kaggle-*.json

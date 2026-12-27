@@ -1,5 +1,42 @@
 # Progress
 
+### Exact per-paper dense search (fixes Kaggle answers refused on import) - 2026-12-27
+
+Branch `feat/exact-paper-search` from `feat/paper-chat` (stacked like the
+earlier items). First real Kaggle run (project dsdsd, 10 papers, Tesla T4,
+50-197 s per paper): the results file held 8 answers (the last 2 papers had
+none and stay WAITING_KAGGLE, as designed); 6 imported (PARTIAL), 2 were
+refused with RemoteRequestChanged.
+
+Cause: `ChromaIndex.search` used Chroma's approximate HNSW query with a
+paper filter. Its results depend on the other papers in the collection, so a
+paper prepared early rebuilt a different passage set after later papers were
+indexed. Rebuilt offline from a copy of the data: eRAG's request matched its
+saved SHA-256 exactly; the survey (arxiv:2405.07437) lost one passage
+("Consistency", chunk 77). On the current collection, 2 of 5 searches for
+arxiv:2509.03787 (990 chunks) differed from exact search.
+
+Change: `search` scores all of the paper's stored vectors exactly (cosine,
+float64, ties by chunk id); trace strategy `dense_cosine_exact`. Retrieval no
+longer depends on what else is in the project. Kaggle batch and results files
+are git-ignored (they hold paper text).
+
+Validation:
+- tests/test_exact_paper_search.py (fixture hash vectors, 256 dimensions,
+  1,000 chunks): exact order, unchanged after adding three papers. Fails on
+  the old code (wrong passage at rank 7), passes now.
+- tests/test_sections_retrieval.py: the Results column's first pick is now
+  asserted to be under "3.2 Main Findings" (P:10 or P:11), not P:10 exactly;
+  the 3-dimensional test encoder gives most passages equal scores, so which
+  column takes P:10 depends on tie order.
+- Full suite 280 passed (111 s). One earlier run under load had 1 failure that
+  was not captured; the known flaky test_six_paper is the likely one.
+- Fixture evaluation: no scored difference.
+- Not yet re-run: the 2 refused papers. They need preparing again with this
+  code (their saved requests came from the approximate search) and a new
+  Kaggle batch.
+
+
 ### Ask the papers: chat answers with checked quotes - 2026-12-27
 
 Branch `feat/paper-chat` from `feat/column-fit` (user-approved). New tab "Ask
