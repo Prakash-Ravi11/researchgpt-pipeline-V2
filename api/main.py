@@ -504,7 +504,11 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
         if done:
             raise HTTPException(422, f"already verified: {', '.join(done)}")
         try:
-            job = enqueue(request.model_copy(update={"reask": ReaskSpec(fields=body.fields)}))
+            # A re-ask is one short model call, so it runs here even when the
+            # paper's first answer came from Kaggle: a Kaggle round trip for one
+            # column is not worth it. Its trace records the local runner.
+            job = enqueue(request.model_copy(update={"reask": ReaskSpec(fields=body.fields),
+                                                     "extraction_runner": "local"}))
         except QueueFull:
             raise HTTPException(429, "job queue is full") from None
         worker.notify()

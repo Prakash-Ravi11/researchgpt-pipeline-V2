@@ -102,6 +102,15 @@ def test_paper_waits_for_kaggle_then_verifies_with_the_imported_answer(app_parts
         assert again["imported"] == [] and again["skipped"] == [{"job_id": item["job_id"], "reason": "not_waiting"}]
         assert client.get("/api/projects/p/kaggle/batch").status_code == 404
 
+        # Ask Qwen again runs locally, not as another Kaggle batch (the fixture
+        # Ollama address is unreachable, so the local call itself fails here).
+        open_field = next(f for f, v in done["result"]["fields"].items() if v[0]["final"] != "RETURNED")
+        reask = client.post("/api/projects/p/reask", json={"paper_id": "SYN", "fields": [open_field]})
+        assert reask.status_code == 202
+        finished = wait_for_job(client, reask.json()["job_id"])
+        assert finished["status"] != "WAITING_KAGGLE"
+        assert client.get("/api/projects/p/kaggle/batch").status_code == 404
+
 
 @pytest.mark.integration
 def test_bad_answers_leave_the_paper_waiting(app_parts):

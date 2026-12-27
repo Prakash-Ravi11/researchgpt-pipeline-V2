@@ -1,5 +1,20 @@
 # Progress
 
+### Second Kaggle batch imported; Ask Qwen again always runs locally - 2026-12-28
+
+After the exact-search fix the 2 refused papers were retried (prepared again)
+and a 4-paper batch ran on Kaggle (Tesla T4, 55-205 s per paper; Ragas hit
+the length limit). Before the run, all 4 saved requests were rebuilt offline
+from a copy of the data and matched their SHA-256. Import: all 4 PARTIAL, no
+errors. Verified columns: Ragas 7/11, arxiv:2411.09213 5/11, arxiv:2405.07437
+4/11, arxiv:2509.03787 1/11.
+
+Found: Ask Qwen again copied the paper's request, including
+`extraction_runner: kaggle`, so a one-column re-ask waited for a Kaggle batch.
+Change: the re-ask endpoint queues it with `extraction_runner: local`.
+tests/test_kaggle_offload.py: after an import, a re-ask no longer waits for
+Kaggle (fails on the old code, passes now). Full suite 280 passed.
+
 ### Exact per-paper dense search (fixes Kaggle answers refused on import) - 2026-12-27
 
 Branch `feat/exact-paper-search` from `feat/paper-chat` (stacked like the
