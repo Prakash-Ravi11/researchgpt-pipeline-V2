@@ -19,6 +19,7 @@ export type CompareResponse = Schemas['CompareResponse']
 export type Retrieval = NonNullable<Schemas['CompareRequest']['retrieval']>
 export type ExtractionRunner = NonNullable<Schemas['CompareRequest']['extraction_runner']>
 export type KaggleImportResponse = Schemas['KaggleImportResponse']
+export type AskRequest = Schemas['AskRequest']
 
 export const RUNNER_OPTIONS: { value: ExtractionRunner; label: string }[] = [
   { value: 'local', label: 'This computer (Ollama, slow on CPU)' },

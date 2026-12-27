@@ -1,6 +1,37 @@
 {
   "components": {
     "schemas": {
+      "AskRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "paper_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 50,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paper Ids"
+          },
+          "question": {
+            "maxLength": 500,
+            "minLength": 3,
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "AskRequest",
+        "type": "object"
+      },
       "CancelResponse": {
         "properties": {
           "cancelled": {
@@ -2235,6 +2266,55 @@
           }
         },
         "summary": "Delete Project"
+      }
+    },
+    "/api/projects/{project_id}/ask": {
+      "post": {
+        "description": "Answer a question from the project's finished papers. Qwen must quote\npassages as \"exact words\" [n]; each quote is checked word for word.",
+        "operationId": "ask_api_projects__project_id__ask_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              },
+              "application/x-ndjson": {}
+            },
+            "description": "Newline-delimited JSON events: status, passages, token..., then done (answer and checked citations) or error"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ask"
       }
     },
     "/api/projects/{project_id}/cancel-queued": {

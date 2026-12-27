@@ -16,10 +16,12 @@ from functools import lru_cache
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Path as FastAPIPath, Query, Response
+from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from pipeline.acquisition.source import LiteratureSource, from_bytes
+from pipeline.chat import answer_events, ollama_chat_stream, select_passages
 from pipeline.extraction.clients import HostedClient, OllamaClient
 from pipeline.extraction.context import revised_context, table_aware_context
 from pipeline.extraction.profiles import local_client
@@ -177,6 +179,13 @@ def _runner_info(runner: dict) -> dict[str, str]:
     return {k: str(runner[k])[:200] for k in ("ollama_version", "gpu", "platform") if runner.get(k) is not None}
 
 
+class AskRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    question: str = Field(min_length=3, max_length=500)
+    # Limit the question to some papers (paper IDs); default: every finished paper.
+    paper_ids: list[str] | None = Field(default=None, max_length=50)
+
+
 class InferenceImportRequest(BaseModel):
     model_config=ConfigDict(extra="forbid")
     project_id: str=Field(min_length=1,max_length=200)
@@ -248,7 +257,7 @@ def cors_origins_from_env() -> list[str]:
 def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/inference-inputs",inference_result_root="data/inference-results",
                job_db: str | Path | None = None, max_active_jobs: int = 100,
                cors_origins: list[str] | None = None, paper_finder: BasePaperFinder | None = None,
-               index_factory=None) -> FastAPI:
+               index_factory=None, chat_stream=None) -> FastAPI:
     paper_finder = paper_finder or BasePaperFinder()
     # Read access to a project's indexed chunks, for re-verification. The BGE
     # encoder is constructed lazily and never loaded just to read chunks.
@@ -606,6 +615,43 @@ def create_app(pipeline_factory=default_pipeline,*,inference_input_root="data/in
         if out.imported:
             worker.notify()
         return out
+
+    def default_chat_stream(system: str, user: str):
+        return ollama_chat_stream(system, user, base_url=os.getenv("RGPT_OLLAMA_URL", "http://localhost:11434"),
+                                  model=os.getenv("RGPT_LLM_MODEL", "qwen2.5:7b"), timeout=llm_timeout())
+
+    @app.post("/api/projects/{project_id}/ask",
+              responses={200: {"description": "Newline-delimited JSON events: status, passages, token..., then "
+                                              "done (answer and checked citations) or error",
+                               "content": {"application/x-ndjson": {}}}})
+    def ask(project_id: str, body: AskRequest):
+        """Answer a question from the project's finished papers. Qwen must quote
+        passages as "exact words" [n]; each quote is checked word for word."""
+        records = job_store.project_records(project_id)
+        if not records:
+            raise HTTPException(404, "project has no jobs")
+        review = build_review(project_id, records)
+        papers = [{"paper_id": p.paper.paper_id, "ref": p.ref, "title": p.paper.title or p.paper.paper_id}
+                  for p in review.papers if p.job_status in FINISHED]
+        if body.paper_ids:
+            papers = [p for p in papers if p["paper_id"] in set(body.paper_ids)]
+        if not papers:
+            raise HTTPException(409, "no finished papers to ask about yet")
+        stream = chat_stream or default_chat_stream
+
+        def lines():
+            yield json.dumps({"type": "status", "text": f"Finding passages in {len(papers)} paper(s)"}) + "\n"
+            try:
+                passages = select_passages(index_factory(project_id), papers, body.question.strip())
+            except Exception as exc:
+                yield json.dumps({"type": "error", "message": f"passage search failed ({type(exc).__name__})"}) + "\n"
+                return
+            for event in answer_events(body.question.strip(), passages, stream):
+                yield json.dumps(event, ensure_ascii=False) + "\n"
+
+        # X-Accel-Buffering: nginx passes each line on as soon as it is written.
+        return StreamingResponse(lines(), media_type="application/x-ndjson",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
     @app.delete("/api/projects/{project_id}", response_model=DeleteProjectResponse)
     def delete_project(project_id: str):

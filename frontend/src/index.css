@@ -81,3 +81,12 @@ button.danger { border-color: #c44; color: #8a1c1c; background: #fbe3e3; }
 .picker-delete { font-size: 0.85rem; padding: 3px 8px; color: #8a1c1c; border-color: #e3b5b5; background: #fff; }
 .picker-confirm { display: flex; flex-direction: column; gap: 6px; padding: 8px; font-size: 0.9rem; }
 .picker-empty { padding: 6px 8px; }
+.ask-form { display: flex; gap: 8px; align-items: flex-end; }
+.ask-form textarea { flex: 1; font: inherit; padding: 6px 8px; }
+.turn { border-top: 1px solid #eee; padding-top: 10px; display: grid; gap: 6px; }
+.turn .question { font-weight: 600; margin: 0; }
+.turn .answer { white-space: pre-wrap; margin: 0; }
+.citations { margin: 0; padding-left: 18px; }
+.citations li.found span:first-child { color: #1b6b2f; }
+.citations li.not-found span:first-child { color: #8a1c1c; }
+.passages li { margin: 6px 0; }

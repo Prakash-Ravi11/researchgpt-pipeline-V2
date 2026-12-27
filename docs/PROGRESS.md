@@ -1,5 +1,38 @@
 # Progress
 
+### Ask the papers: chat answers with checked quotes - 2026-12-27
+
+Branch `feat/paper-chat` from `feat/column-fit` (user-approved). New tab "Ask
+the papers": a question about a project's finished papers is answered by
+Qwen (local Ollama) from retrieved passages, streamed as it is written.
+
+Change: `pipeline/chat.py` picks passages (BM25 + dense search over the
+project index, up to 4 per paper and 8 in all, bibliography and
+acknowledgments excluded), labels them P1, P2, ... (papers use [n] for their
+own references) and asks Qwen to quote exact words as `"words" (P2)`. When
+the answer is done, each quote is looked up in its own passage with the same
+matcher as table verification; the UI marks each one verified or not, with
+the reason. `POST /api/projects/{id}/ask` streams NDJSON events (status,
+passages, token, done or error); 404 for an unknown project, 409 when no
+paper has finished. Frontend: `AskPanel.tsx`, turns kept per project,
+passages collapsible. No change to the table pipeline.
+
+Validation:
+- tests/test_paper_chat.py (3 tests, fixture document, scripted model
+  stream): citation checking (right passage, wrong passage, missing passage,
+  paper reference numbers ignored), the streamed endpoint end to end, 404/409.
+- Live, real Qwen 2.5 7B on CPU, real paper (kaggle-e2e scratch project):
+  the first prompt ([n] labels) gave answers citing the paper's own
+  references with no quotes (cited 0). After P labels and a worked example:
+  "Which metrics are used to evaluate the retrieval component..." cited 1,
+  verified 1 (40.6 s); "What limitations or open challenges..." cited 1,
+  verified 1 (18.3 s). Answers are short (one quoted sentence each).
+- Full suite 279 passed. Fixture evaluation: no scored difference. Frontend
+  lint, typecheck and build OK; OpenAPI and types regenerated.
+- Limits: two live questions on one paper; quotes are checked, the prose
+  around them is not; on CPU the first token takes 10 to 45 s.
+
+
 ### column_fit_v1: withhold real quotes that do not answer their column - 2026-12-27
 
 Branch `feat/column-fit` from `feat/reranker` (user-approved). Verification

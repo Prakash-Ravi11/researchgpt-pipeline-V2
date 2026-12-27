@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api/client'
+import { AskPanel } from './AskPanel'
 import { ComparePanel } from './ComparePanel'
 import { ProgressPanel } from './ProgressPanel'
 import { ProjectBar } from './ProjectBar'
@@ -7,8 +8,8 @@ import { ReviewTable } from './ReviewTable'
 import { useProjectReview } from './useProjectReview'
 
 type Health = 'checking' | 'ok' | 'unreachable'
-type Tab = 'find' | 'progress' | 'review'
-const TABS: Tab[] = ['find', 'progress', 'review']
+type Tab = 'find' | 'progress' | 'review' | 'ask'
+const TABS: Tab[] = ['find', 'progress', 'review', 'ask']
 const tabFromHash = (): Tab => (TABS as string[]).includes(location.hash.slice(1)) ? location.hash.slice(1) as Tab : 'find'
 const PROJECT_KEY = 'researchgpt.project'
 
@@ -63,7 +64,7 @@ export default function App() {
       <nav className="tabs" role="tablist">
         {TABS.map(t => (
           <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
-            {{ find: 'Search and compare', progress: 'Progress', review: 'Comparison table' }[t]}
+            {{ find: 'Search and compare', progress: 'Progress', review: 'Comparison table', ask: 'Ask the papers' }[t]}
           </button>
         ))}
       </nav>
@@ -84,6 +85,10 @@ export default function App() {
       )}
       {tab === 'progress' && review && <ProgressPanel review={review} onChanged={refresh} />}
       {tab === 'review' && review && <ReviewTable review={review} onChanged={refresh} />}
+      {/* Kept mounted so an answer that is still being written survives switching tabs. */}
+      <div hidden={tab !== 'ask' || !review}>
+        <AskPanel projectId={projectId} />
+      </div>
     </main>
   )
 }
