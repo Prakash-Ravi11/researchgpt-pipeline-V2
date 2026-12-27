@@ -1,5 +1,35 @@
 # Progress
 
+### sections_rerank_v1 (bge-reranker-v2-m3) and acknowledgments filter - 2026-12-27
+
+Branch `feat/reranker` from `feat/section-chunks` (user-approved, as was the
+download). Model: BAAI/bge-reranker-v2-m3 at revision 953dc6f6f85a1b2d...,
+2.27 GB, in the Hugging Face cache (Windows refused the cache's symlinks for
+two small tokenizer files; they were copied from the cache's own blobs after
+matching the blob IDs Hugging Face publishes for that revision).
+
+Change (opt-in retrieval mode `sections_rerank_v1`; other modes unchanged):
+- `pipeline/retrieval/rerank.py`: CrossEncoderReranker, lazy, local files only
+  unless RGPT_ALLOW_MODEL_DOWNLOAD=1, released after each paper's retrieval
+  (memory free before Ollama loads Qwen).
+- `SectionsRerankRetriever`: sections_v1 with each column's candidates
+  re-sorted by the cross-encoder for that column's query, +0.5 to the score
+  in a preferred section; `trace.retrieval_rerank` keeps the top 5 per column.
+- sections_v1 (both modes) now leaves out passages under a re-read
+  Acknowledgments heading: on eRAG, Future scope had picked "This work was
+  supported in part by ...". hybrid_v2 never sees that label.
+
+Validation:
+- tests/test_sections_retrieval.py 3 (keyword reranker double; reranker
+  released once). Full suite 275 passed. Fixture evaluation: no scored
+  difference from the committed baseline.
+- Real model, retrieval only, CPU, the two reference papers (cmp_rerank.py):
+  reranking takes 199.6 s (Ragas) and 241.4 s (eRAG) vs 13.0 s and 1.4 s
+  for sections_v1. First picks differ for some columns, mixed: Metrics better
+  on both (a metric definition; the Table 1 caption), eRAG Results worse
+  (picks the research question). Not worth ~4 CPU minutes per paper as a
+  default; sections_v1 is the recommended mode. Not yet measured with Qwen.
+
 ### sections_v1 retrieval: one search per column, sections re-read - 2026-12-27
 
 Branch `feat/section-chunks` from `feat/kaggle-offload` (user-approved). The

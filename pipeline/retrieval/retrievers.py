@@ -108,6 +108,8 @@ def exclusion_reason(chunk: Chunk, min_words: int = 4, section: str | None = Non
     """
     if getattr(chunk, "table_id", None):
         return None
+    if section == "acknowledgments":            # only sections_v1 re-reads this label
+        return "acknowledgments"
     if (section or chunk.section) == "references" and any(p.search(chunk.text) for p in _CITATION_CUES):
         return "bibliography_entry"
     if len(_CITATION_DENSITY.findall(chunk.text)) >= CITATION_DENSITY_MIN:
@@ -207,6 +209,8 @@ FIELD_SECTIONS = {
     "features": ("abstract", "method", "introduction_related_work"),
 }
 SECTION_BOOST = 1.5
+# With a cross-encoder, a preferred section adds this to the reranker's score (a logit).
+SECTION_BONUS = 0.5
 
 # A standalone heading line: "3 Experiments", "3.2 Main Findings", "IV. RESULTS",
 # or (in an appendix) "A Examples". At most two digits, so a reference entry
@@ -284,6 +288,14 @@ class SectionsRetriever(HybridV2Retriever):
     """
     strategy = "sections_v1"
 
+    def retrieve(self, paper_id: str, chunks):
+        try:
+            return super().retrieve(paper_id, chunks)
+        finally:
+            release = getattr(self.reranker, "release", None)
+            if release:                     # free its memory before Ollama loads Qwen
+                release()
+
     def __init__(self, index, top_k: int = 50, reranker=None, min_words: int = 4, per_field: int = 20):
         super().__init__(index, top_k=top_k, reranker=reranker, min_words=min_words)
         self.per_field = per_field
@@ -317,14 +329,18 @@ class SectionsRetriever(HybridV2Retriever):
             values = self.reranker.predict([[query, by_id[cid].text] for cid in ranked])
             if len(values) != len(ranked):
                 raise ValueError("reranker score count differs from candidates")
-            ranked = [cid for _, cid in sorted(zip(values, ranked), key=lambda pair: (-float(pair[0]), pair[1]))]
+            values = [float(v) + (SECTION_BONUS if self.sections.get(cid, by_id[cid].section) in preferred else 0.0)
+                      for v, cid in zip(values, ranked)]
+            reranked = sorted(zip(values, ranked), key=lambda pair: (-pair[0], pair[1]))
+            ranked = [cid for _, cid in reranked]
+            self.rerank_trace[field] = [{"chunk_id": cid, "score": round(v, 4)} for v, cid in reranked[:5]]
         return ranked, scores
 
     def _fuse(self, paper_id: str, corpus, eligible):
         tokenize = lambda s: re.findall(r"[a-z0-9]+(?:-[a-z0-9]+)*", s.lower())
         known = {c.chunk_id for c in corpus}
         by_id = {c.chunk_id: c for c in eligible}
-        self.field_trace = {}
+        self.field_trace, self.rerank_trace = {}, {}
         if not eligible:
             return [], {}
         bm25 = self.bm25_class([tokenize(c.text) for c in eligible])
@@ -345,6 +361,18 @@ class SectionsRetriever(HybridV2Retriever):
                     self.field_trace.setdefault(f, []).append(cid)
             depth += 1
         return selected, best
+
+
+class SectionsRerankRetriever(SectionsRetriever):
+    """sections_rerank_v1: sections_v1 with each column's candidates re-sorted
+    by a cross-encoder (bge-reranker-v2-m3) for that column's query."""
+    strategy = "sections_rerank_v1"
+
+    def __init__(self, index, reranker=None, **kwargs):
+        if reranker is None:
+            from pipeline.retrieval.rerank import shared_reranker
+            reranker = shared_reranker()
+        super().__init__(index, reranker=reranker, **kwargs)
 
 
 class TableAwareRetriever(FiveQueryRetriever):

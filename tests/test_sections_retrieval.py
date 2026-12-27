@@ -24,6 +24,8 @@ TEXTS = [
     ("We then obtain embeddings for all questions us-", "paragraph"),
     ("4 Conclusion", "paragraph"),
     ("In future work we plan to extend the evaluation to longer documents.", "paragraph"),
+    ("Acknowledgments", "paragraph"),
+    ("This work was supported in part by the Center for Intelligent Information Retrieval.", "paragraph"),
     ("References", "heading"),
     ("2019. Latent retrieval for weakly supervised open domain question answering.", "heading"),
     ("Kenton Lee, Ming-Wei Chang, and Kristina Toutanova. 2019. In Proceedings of ACL, pages 6086-6096.", "paragraph"),
@@ -35,7 +37,7 @@ def chunks(paper_id="P"):
     out, start = [], 0
     for i, (text, kind) in enumerate(TEXTS):
         out.append(Chunk(paper_id=paper_id, chunk_id=f"{paper_id}:{i}#0", block_id=f"{paper_id}:{i}", source="fixture",
-                         representation="pdf", section="abstract" if 1 <= i < 14 else "references" if i == 14 else None,
+                         representation="pdf", section="abstract" if 1 <= i < 16 else "references" if i == 16 else None,
                          page_or_node="1", char_start=start, char_end=start + len(text), text=text,
                          block_type=kind, chunk_index=i))
         start += len(text) + 1
@@ -57,6 +59,8 @@ def test_headings_are_re_read_in_source_order():
     assert by_text["In future work we plan to extend the evaluation to longer documents."] == "conclusion"
     assert by_text["2019. Latent retrieval for weakly supervised open domain question answering."] == "references"
     assert by_text["A Examples from WikiEval"] == "appendix"
+    assert by_text["This work was supported in part by the Center for Intelligent Information Retrieval."] \
+        == "acknowledgments"
 
 
 @pytest.mark.integration
@@ -70,11 +74,43 @@ def test_each_column_gets_passages_and_bibliography_entries_stay_out(tmp_path):
     ids = [c.chunk_id for c in got]
     assert len(ids) == len(set(ids)) and all(c.retrieval_strategy == "sections_v1" for c in got)
     # The citation entry is filtered: its parser label was not "references", but the re-read label is.
-    assert "P:16#0" not in ids and {"chunk_id": "P:16#0", "reason": "bibliography_entry"} in retriever.exclusion_trace
+    assert "P:18#0" not in ids and {"chunk_id": "P:18#0", "reason": "bibliography_entry"} in retriever.exclusion_trace
     # Small corpus: a column whose best passages another column already took picks nothing new.
     assert set(retriever.field_trace) <= set(FIELD_SETS["comparison_v1"]) and len(retriever.field_trace) >= 6
     # Results prefers the results section: its first pick is the passage under "3.2 Main Findings".
     assert retriever.field_trace["results"][0] == "P:10#0"
     assert retriever.field_trace["future_scope"][0] == "P:13#0"
+    assert {"chunk_id": "P:15#0", "reason": "acknowledgments"} in retriever.exclusion_trace
     # Columns take turns in field-set order: the first column's best passage comes first.
     assert ids[0] == retriever.field_trace["problem_statement"][0]
+
+
+class KeywordReranker:
+    """Test double: scores a passage by how many query words it contains."""
+    signature = "TEST-ONLY-keyword-reranker"
+
+    def __init__(self):
+        self.released = 0
+
+    def predict(self, pairs):
+        return [float(sum(w in text.lower() for w in query.split())) for query, text in pairs]
+
+    def release(self):
+        self.released += 1
+
+
+@pytest.mark.integration
+def test_reranker_resorts_each_column_and_is_released(tmp_path):
+    from pipeline.retrieval.retrievers import SectionsRerankRetriever
+    corpus = chunks()
+    index = ChromaIndex("p", tmp_path / "db", TinyEncoder())
+    index.replace_paper("P", corpus)
+    reranker = KeywordReranker()
+    retriever = SectionsRerankRetriever(index, reranker=reranker)
+    retriever.fields = FIELD_SETS["comparison_v1"]
+    got = retriever.retrieve("P", corpus)
+    assert got and all(c.retrieval_strategy == "sections_rerank_v1" and c.reranked for c in got)
+    top = retriever.rerank_trace["future_scope"]
+    assert top[0]["chunk_id"] == "P:13#0"                    # "future work we plan to extend" wins
+    assert [t["score"] for t in top] == sorted((t["score"] for t in top), reverse=True)
+    assert reranker.released == 1                            # memory freed before the model call

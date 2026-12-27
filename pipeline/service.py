@@ -10,7 +10,8 @@ from pipeline.extraction.context import current_context
 from pipeline.extraction.prompt import FIELD_SETS, system_prompt
 from pipeline.parsing.documents import process
 from pipeline.retrieval.retrievers import (FiveQueryRetriever, HybridRetriever, HybridV2Retriever,
-                                           SectionsRetriever, TableAwareRetriever, scored_records)
+                                           SectionsRerankRetriever, SectionsRetriever, TableAwareRetriever,
+                                           scored_records)
 
 
 def corpus_digest(chunks) -> str:
@@ -52,7 +53,8 @@ def result_status(fields) -> str:
 
 
 RETRIEVAL_MODES = {"five_query": FiveQueryRetriever, "hybrid": HybridRetriever, "hybrid_v2": HybridV2Retriever,
-                   "table_aware_v1": TableAwareRetriever, "sections_v1": SectionsRetriever}
+                   "table_aware_v1": TableAwareRetriever, "sections_v1": SectionsRetriever,
+                   "sections_rerank_v1": SectionsRerankRetriever}
 
 # Steps run() reports, in order, through the optional on_stage callback.
 PIPELINE_STEPS = ("acquisition", "parsing", "indexing", "retrieval", "context", "extraction", "verification")
@@ -179,6 +181,9 @@ class EvidencePipeline:
             if getattr(self.retriever, "field_trace", None) is not None:
                 trace["retrieval_fields"] = self.retriever.field_trace
                 trace["retrieval_sections"] = dict(self.retriever.sections)
+                if getattr(self.retriever, "rerank_trace", None):
+                    trace["retrieval_rerank"] = {"model": getattr(self.retriever.reranker, "signature", "custom"),
+                                                 "top": self.retriever.rerank_trace}
             records = scored_records(retrieved, self.retrieval, trace["retrieval_queries"], trace["retrieval_expansion"])
             trace["retrieval_records"] = [{**r.model_dump(exclude={"chunk"}), "chunk_id": r.chunk.chunk_id,
                                           "source_ref": r.chunk.reference().model_dump()} for r in records]

@@ -70,7 +70,8 @@ docker-compose up --build -d    # or: docker compose up --build -d
   backend's `./data` (two backends must never share one job database).
 - BGE-M3 is not downloaded in the container: the host's Hugging Face cache
   (`HF_CACHE_DIR`, default `~/.cache/huggingface`) is mounted read-only and
-  must already hold `BAAI/bge-m3`.
+  must already hold `BAAI/bge-m3` (and `BAAI/bge-reranker-v2-m3` for the
+  optional `sections_rerank_v1` retrieval).
 - Ollama: by default the host's (`host.docker.internal:11434`). To run it in a
   container: `RGPT_OLLAMA_URL=http://ollama:11434 docker-compose --profile ollama up --build -d`,
   then `docker-compose exec ollama ollama pull qwen2.5:7b` (about 4.7 GB).
