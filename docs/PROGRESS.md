@@ -27,9 +27,15 @@ Validation:
   "Which metrics are used to evaluate the retrieval component..." cited 1,
   verified 1 (40.6 s); "What limitations or open challenges..." cited 1,
   verified 1 (18.3 s). Answers are short (one quoted sentence each).
+- Docker: `docker-compose build` and `up -d` with this branch; backend
+  healthy. Through nginx on :8080 (project sfsf, 10 papers, host Ollama):
+  "What evaluation metrics do these papers use?" streamed (passages at 50 s,
+  done at 115 s); cited 1, verified 0, and the rejection was correct: Qwen
+  joined two non-adjacent sentences and reworded the second.
 - Full suite 279 passed. Fixture evaluation: no scored difference. Frontend
   lint, typecheck and build OK; OpenAPI and types regenerated.
-- Limits: two live questions on one paper; quotes are checked, the prose
+- Limits: three live questions; Qwen 7B sometimes misquotes (caught and shown
+  as not verified); quotes are checked, the prose
   around them is not; on CPU the first token takes 10 to 45 s.
 
 
