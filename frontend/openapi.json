@@ -1046,7 +1046,8 @@
               "strict_v1",
               "linebreak_hyphen_v1",
               "linebreak_hyphen_refs_v1",
-              "quote_relocation_v1"
+              "quote_relocation_v1",
+              "column_fit_v1"
             ],
             "title": "Quote Matching",
             "type": "string"
@@ -1248,12 +1249,13 @@
         "additionalProperties": false,
         "properties": {
           "quote_matching": {
-            "default": "quote_relocation_v1",
+            "default": "column_fit_v1",
             "enum": [
               "strict_v1",
               "linebreak_hyphen_v1",
               "linebreak_hyphen_refs_v1",
-              "quote_relocation_v1"
+              "quote_relocation_v1",
+              "column_fit_v1"
             ],
             "title": "Quote Matching",
             "type": "string"

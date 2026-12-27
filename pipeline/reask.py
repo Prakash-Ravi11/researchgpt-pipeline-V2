@@ -39,6 +39,7 @@ REASON_TEXT = {
     "binding_wrong_cell": "the number is tied to the wrong table cell",
     "metric_value_out_of_range": "the number is outside the metric's range",
     "value_failed_sanity_check": "the number failed a sanity check",
+    "off_topic_for_field": "the quote is in the paper but does not answer this column",
     "attributed_to_cited_work": "it describes other people's work",
     "ownership_unverified": "it is unclear whether this is the paper's own result",
     "no_validated_full_text": "it needs the paper's full text",

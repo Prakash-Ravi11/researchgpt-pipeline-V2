@@ -5,6 +5,7 @@ import re
 
 from shared.schemas import Chunk, FieldValue, Paper
 from src.evidence.gate import _gate_value
+from pipeline.evidence.fit import fits_column
 from pipeline.evidence.quotes import resolve_quote
 
 
@@ -19,11 +20,15 @@ from pipeline.evidence.quotes import resolve_quote
 # one other delivered chunk of the paper holds it), or that runs across the
 # boundary of two consecutive delivered chunks; the references then point to
 # where the text really is and the cell records `quote_location`.
+# column_fit_v1 is quote_relocation_v1 plus pipeline.evidence.fit: a verified
+# quote in a checked column must contain a cue for that column, else it is
+# withheld as off_topic_for_field.
 QUOTE_MATCHING = {
-    "strict_v1": ("attested", False, False),
-    "linebreak_hyphen_v1": ("either", False, False),
-    "linebreak_hyphen_refs_v1": ("either", True, False),
-    "quote_relocation_v1": ("either", True, True),
+    "strict_v1": ("attested", False, False, False),
+    "linebreak_hyphen_v1": ("either", False, False, False),
+    "linebreak_hyphen_refs_v1": ("either", True, False, False),
+    "quote_relocation_v1": ("either", True, True, False),
+    "column_fit_v1": ("either", True, True, True),
 }
 
 _REF_NUMBER = r"\(?(?:[A-Z]\.?)?\d+(?:\.\d+)*[a-z]?\)?(?:\s?\([a-z]\))?"
@@ -85,7 +90,7 @@ def _relocate(quote: str, cited: Chunk, paper_id: str, delivered: list[Chunk], c
 
 def verify_candidate(field: str, candidate, paper: Paper, delivered: list[Chunk], corpus: list[Chunk],
                      quote_matching: str = "strict_v1") -> FieldValue:
-    hyphens, ignore_refs, relocate = QUOTE_MATCHING[quote_matching]
+    hyphens, ignore_refs, relocate, column_fit = QUOTE_MATCHING[quote_matching]
     value = candidate.get("value") if isinstance(candidate, dict) else str(candidate)
     item = FieldValue(field=field, value=value, status="ABSTAINED", evidence_status="UNSUPPORTED")
 
@@ -189,6 +194,8 @@ def verify_candidate(field: str, candidate, paper: Paper, delivered: list[Chunk]
         if matches[0].chunk_id not in {chunk.chunk_id for chunk, _, _ in segments}:
             refs.append(matches[0].reference())
         item.scientific_tuple = tup
+    if column_fit and not fits_column(field, f"{value}\n{quote}"):
+        return reject("off_topic_for_field")
     return FieldValue(**{**item.model_dump(), "final": "RETURNED", "status": "VERIFIED",
         "evidence_status": "EXPLICIT", "provenance_valid": True, "confidence": 0.8,
         "evidence_span": quote, "source_refs": refs, "abstain_reason": None})

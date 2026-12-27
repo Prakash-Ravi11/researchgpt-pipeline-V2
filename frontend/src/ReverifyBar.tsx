@@ -19,7 +19,7 @@ export function ReverifyBar({ review, onChanged }: { review: Review; onChanged: 
     try {
       const { data, error } = await api.POST('/api/projects/{project_id}/reverify', {
         params: { path: { project_id: review.project_id } },
-        body: { quote_matching: 'quote_relocation_v1', rerun_legacy: rerunLegacy },
+        body: { quote_matching: 'column_fit_v1', rerun_legacy: rerunLegacy },
       })
       if (!data) { setMessage(errorMessage(error)); return }
       setResult(data)

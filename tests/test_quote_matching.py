@@ -148,12 +148,12 @@ def test_reverify_records_a_new_job_from_saved_answers_without_a_model_call(tmp_
         assert trace["verification_input"]["delivered_chunks"]
 
         body = client.post("/api/projects/fixture/reverify", json={}).json()
-        assert len(body["reverified_job_ids"]) == 1 and body["quote_matching"] == "quote_relocation_v1"
+        assert len(body["reverified_job_ids"]) == 1 and body["quote_matching"] == "column_fit_v1"
         assert body["cells_before"] == body["cells_after"] == 1        # fixture has no line-break hyphens
         new = client.get("/api/jobs/" + body["reverified_job_ids"][0]).json()
         assert new["status"] == first["status"]
         assert new["result"]["trace"]["reverified_from"] == {"job_id": first["job_id"], "quote_matching": "strict_v1"}
-        assert new["result"]["trace"]["quote_matching"] == "quote_relocation_v1"
+        assert new["result"]["trace"]["quote_matching"] == "column_fit_v1"
         assert client.get("/api/jobs/" + first["job_id"]).json()["status"] == first["status"]   # history kept
         review = client.get("/api/projects/fixture/review").json()
         assert review["superseded_jobs"] == 1 and review["papers"][0]["job_id"] == new["job_id"]
@@ -185,7 +185,7 @@ def test_reverify_refuses_changed_text_and_reruns_legacy_results_only_on_request
         rerun = client.post("/api/projects/fixture/reverify", json={"rerun_legacy": True}).json()
         assert len(rerun["rerun_job_ids"]) == 1
         job = wait_for_job(client, rerun["rerun_job_ids"][0])
-        assert job["result"]["trace"]["quote_matching"] == "quote_relocation_v1"
+        assert job["result"]["trace"]["quote_matching"] == "column_fit_v1"
 
 
 def _chunks(paper_id, texts, gaps=None):
@@ -262,3 +262,33 @@ def test_relocation_accepts_a_quote_across_two_consecutive_delivered_chunks():
     edited = {**candidate, "value": quote.replace("We have", "We"), "evidence_span": quote.replace("We have", "We")}
     assert verify_candidate("method", edited, paper, chunks, chunks,
                             "quote_relocation_v1").abstain_reason == "quote_not_in_delivered_chunk"
+
+
+@pytest.mark.unit
+def test_column_fit_withholds_a_real_quote_that_does_not_answer_its_column():
+    from pipeline.evidence.fit import fits_column
+    paper = Paper(paper_id="p", title="Example", acquisition_status="FULL_TEXT", has_full_text=True,
+                  representation_type="pdf", identity_validation={"passed": True}, content_validation={"passed": True})
+    # Seen in eRAG: a code-release sentence verified as Future scope.
+    text = "To facilitate research in this domain, we make the implementation publicly available."
+    chunks = _chunks("p", [text])
+    candidate = {"value": text, "evidence_span": text, "chunk_id": "p:0#0"}
+    assert verify_candidate("future_scope", candidate, paper, chunks, chunks, "quote_relocation_v1").final == "RETURNED"
+    item = verify_candidate("future_scope", candidate, paper, chunks, chunks, "column_fit_v1")
+    assert item.final != "RETURNED" and item.abstain_reason == "off_topic_for_field"
+    assert verify_candidate("objective", candidate, paper, chunks, chunks, "column_fit_v1").final == "RETURNED"
+    # Seen in a review: a pointer to findings verified as Metrics; it still fits Key findings.
+    pointer = "Results in Table 4 reveal three key findings."
+    assert not fits_column("metrics", pointer) and fits_column("key_findings", pointer)
+    # Each checked column, one fitting and one non-fitting sentence; open columns are never checked.
+    cases = {
+        "metrics": ("We report exact match and F1 on each benchmark.", "Our approach is shown in Figure 2."),
+        "datasets": ("We evaluate on TriviaQA and HotpotQA.", "adult ↑ method single model ensemble"),
+        "future_scope": ("In future work we plan to extend it to other languages.",
+                         "We make the implementation publicly available."),
+        "limitations": ("This makes it unsuitable for systems that use an API.", "We propose a new framework."),
+        "results": ("It outperforms the baseline by 4.2 points.", "We describe the setup below."),
+    }
+    for field, (good, bad) in cases.items():
+        assert fits_column(field, good) and not fits_column(field, bad), field
+    assert fits_column("objective", "We propose a new framework.") and fits_column("method", "anything")

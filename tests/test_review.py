@@ -135,7 +135,7 @@ def test_compare_endpoint_queues_comparison_jobs_and_fills_review(tmp_path):
         assert finder.calls == [("segmentation", 3, (2015, 2026), "auto")]   # arXiv, then OpenAlex, by default
         assert len(body["job_ids"]) == 1 and body["papers"][0]["paper_id"] == "SYN"
         assert wait_for_job(client, body["job_ids"][0])["status"] == "PARTIAL"
-        assert seen == [("comparison_v1", "quote_relocation_v1", "keep_complete_fields")]   # compare uses the tolerant rules
+        assert seen == [("comparison_v1", "column_fit_v1", "keep_complete_fields")]   # compare uses the tolerant rules
 
         review = client.get("/api/projects/lit/review").json()
         assert review["topic"] == "segmentation"

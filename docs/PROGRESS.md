@@ -1,5 +1,35 @@
 # Progress
 
+### column_fit_v1: withhold real quotes that do not answer their column - 2026-12-27
+
+Branch `feat/column-fit` from `feat/reranker` (user-approved). Verification
+proves a quote is word for word in the paper, not that it answers its column
+(e.g. "Results in Table 4 reveal three key findings." as Metrics).
+
+Change: `pipeline/evidence/fit.py` cue lists for metrics, datasets, results,
+key_findings, limitations and future_scope; open columns (objective, method,
+features, problem statement, research gap) are not checked. New rule set
+`column_fit_v1` = quote_relocation_v1 + the fit check (last step of
+verification; reason `off_topic_for_field`, explained in the drawer). No
+model call, so Re-verify applies it to saved answers. Search and compare and
+the Re-verify button now use column_fit_v1 (ReverifyRequest default too);
+strict_v1 stays the research baseline.
+
+Validation:
+- Replay on every VERIFIED cell of the newest run per paper in the local dev
+  database, the Docker database (sfsf), the reference-paper copy and the
+  Kaggle end-to-end copy (replay_fit.py, no model call): first cue lists
+  withheld 5 of 31 checked cells; 4 were right (a code-release sentence and
+  two non-future sentences as Future scope, a garbled table header as
+  Datasets), 1 wrong (a Limitations sentence with "unsuitable"). After adding
+  unsuitable/need to/lack: 4 of 31 withheld, all four judged right.
+- tests/test_quote_matching.py: verifier-level check on the eRAG code-release
+  sentence, cue checks per column. Re-verify and compare tests updated to the
+  new rule. Full suite 276 passed. Fixture evaluation: no scored difference.
+  Frontend lint, typecheck and build OK; OpenAPI and types regenerated.
+- Limits: cue lists are English keyword rules, judged on 31 cells from a few
+  papers; a model-based judge was not used (minutes per cell on CPU).
+
 ### sections_rerank_v1 (bge-reranker-v2-m3) and acknowledgments filter - 2026-12-27
 
 Branch `feat/reranker` from `feat/section-chunks` (user-approved, as was the
