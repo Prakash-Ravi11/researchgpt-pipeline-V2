@@ -16,6 +16,7 @@ import time
 from shared.schemas import Chunk, ExtractedPaper, Paper
 from pipeline.extraction.context import current_context
 from pipeline.extraction.prompt import FIELD_SETS
+from pipeline.retrieval.retrievers import FIELD_QUERIES  # shared with sections_v1 retrieval
 
 # Why a value was withheld, in words for people and for the re-ask prompt.
 REASON_TEXT = {
@@ -60,20 +61,6 @@ FIELD_GUIDE = {
     "future_scope": "future work the authors propose",
     "key_findings": "the paper's main findings",
     "features": "the paper's own focus, contributions and key features of its proposed approach",
-}
-
-FIELD_QUERIES = {
-    "problem_statement": "problem challenge issue difficulty motivation existing approaches struggle",
-    "objective": "in this paper we aim our goal objective we propose we introduce",
-    "research_gap": "however existing work lacks limited not addressed gap remains unexplored",
-    "method": "our method approach algorithm we use model architecture technique implementation",
-    "datasets": "dataset benchmark corpus collected constructed evaluation data experiments on",
-    "metrics": "evaluation metrics measure accuracy correlation score precision recall",
-    "results": "results show outperforms improvement achieves table performance compared baselines",
-    "limitations": "limitation limitations drawback weakness however our approach requires unsuitable",
-    "future_scope": "future work we plan to extend in the future further research",
-    "key_findings": "we find our results demonstrate show that conclusion findings",
-    "features": "we propose our framework provides features contributions integration supports enables",
 }
 
 _NUMERIC_FIELDS = ("results", "metrics", "key_findings")

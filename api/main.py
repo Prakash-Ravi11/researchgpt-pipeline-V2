@@ -47,7 +47,7 @@ class ProcessRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     project_id: str = Field(min_length=1, max_length=200)
     paper: Paper
-    retrieval: Literal["five_query", "hybrid", "hybrid_v2", "table_aware_v1"] = "five_query"
+    retrieval: Literal["five_query", "hybrid", "hybrid_v2", "table_aware_v1", "sections_v1"] = "five_query"
     context_mode: Literal["current", "revised", "table_aware_v1", "relationship_v1"] = "current"
     representation_profile: Literal["baseline", "table_context_v1", "accuracy_v1", "semantic_v1"] = "baseline"
     generation_profile: Literal["default", "bounded"] = "default"
@@ -118,7 +118,7 @@ class CompareRequest(BaseModel):
     limit: int = Field(default=10, ge=1, le=20)
     start_year: int = Field(default=1900, ge=1600)
     end_year: int = Field(default=2026, le=2100)
-    retrieval: Literal["five_query", "hybrid", "hybrid_v2", "table_aware_v1"] = "five_query"
+    retrieval: Literal["five_query", "hybrid", "hybrid_v2", "table_aware_v1", "sections_v1"] = "five_query"
     # arXiv needs no key and always has a PDF; Semantic Scholar needs S2_API_KEY to be reliable.
     source: Literal["auto", "arxiv", "openalex", "semantic_scholar"] = "auto"
     # bounded: one concise quotation per field within a 2048-token output cap,

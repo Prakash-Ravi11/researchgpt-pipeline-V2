@@ -65,7 +65,8 @@
               "five_query",
               "hybrid",
               "hybrid_v2",
-              "table_aware_v1"
+              "table_aware_v1",
+              "sections_v1"
             ],
             "title": "Retrieval",
             "type": "string"
@@ -1091,7 +1092,8 @@
               "five_query",
               "hybrid",
               "hybrid_v2",
-              "table_aware_v1"
+              "table_aware_v1",
+              "sections_v1"
             ],
             "title": "Retrieval",
             "type": "string"

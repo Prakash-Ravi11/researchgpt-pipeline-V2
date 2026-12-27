@@ -10,7 +10,7 @@ from pipeline.extraction.context import current_context
 from pipeline.extraction.prompt import FIELD_SETS, system_prompt
 from pipeline.parsing.documents import process
 from pipeline.retrieval.retrievers import (FiveQueryRetriever, HybridRetriever, HybridV2Retriever,
-                                           TableAwareRetriever, scored_records)
+                                           SectionsRetriever, TableAwareRetriever, scored_records)
 
 
 def corpus_digest(chunks) -> str:
@@ -51,6 +51,9 @@ def result_status(fields) -> str:
         "PARTIAL" if any(v.final == "RETURNED" for v in values) else "ABSTAINED")
 
 
+RETRIEVAL_MODES = {"five_query": FiveQueryRetriever, "hybrid": HybridRetriever, "hybrid_v2": HybridV2Retriever,
+                   "table_aware_v1": TableAwareRetriever, "sections_v1": SectionsRetriever}
+
 # Steps run() reports, in order, through the optional on_stage callback.
 PIPELINE_STEPS = ("acquisition", "parsing", "indexing", "retrieval", "context", "extraction", "verification")
 
@@ -60,7 +63,7 @@ class EvidencePipeline:
                  max_words: int = 2500, context_builder=None, representation_profile: str = "baseline",
                  extraction_mode: str = "quotation", field_set: str = "baseline",
                  quote_matching: str = "strict_v1"):
-        if retrieval not in ("five_query", "hybrid", "hybrid_v2", "table_aware_v1"):
+        if retrieval not in RETRIEVAL_MODES:
             raise ValueError("unknown retrieval mode")
         if context_mode != "current" and context_builder is None and context_mode!="relationship_v1":
             raise ValueError("context configuration unavailable")
@@ -69,8 +72,7 @@ class EvidencePipeline:
         # Opt-in: skip re-embedding when the index already holds exactly these
         # chunks (a paper resumed with its Kaggle answer was indexed when prepared).
         self.reuse_index = False
-        self.retriever = {"five_query": FiveQueryRetriever, "hybrid": HybridRetriever, "hybrid_v2": HybridV2Retriever,
-                          "table_aware_v1": TableAwareRetriever}[retrieval](index)
+        self.retriever = RETRIEVAL_MODES[retrieval](index)
         self.context_builder = context_builder or (lambda cs: current_context(cs, max_words))
         self.context_mode, self.retrieval = context_mode, retrieval
         self.representation_profile = representation_profile
@@ -91,6 +93,8 @@ class EvidencePipeline:
         self.field_set, self.fields = field_set, FIELD_SETS[field_set]
         if hasattr(llm, "fields"):
             llm.fields = self.fields
+        if hasattr(self.retriever, "fields"):
+            self.retriever.fields = self.fields
 
     def _report(self, stage: str) -> None:
         if self.on_stage is not None:
@@ -172,6 +176,9 @@ class EvidencePipeline:
             trace["retrieval_queries"] = list(getattr(self.index, "query_trace", []))[-5:]
             trace["retrieval_expansion"] = getattr(self.retriever, "expansion_trace", [])
             trace["retrieval_exclusions"] = getattr(self.retriever, "exclusion_trace", [])
+            if getattr(self.retriever, "field_trace", None) is not None:
+                trace["retrieval_fields"] = self.retriever.field_trace
+                trace["retrieval_sections"] = dict(self.retriever.sections)
             records = scored_records(retrieved, self.retrieval, trace["retrieval_queries"], trace["retrieval_expansion"])
             trace["retrieval_records"] = [{**r.model_dump(exclude={"chunk"}), "chunk_id": r.chunk.chunk_id,
                                           "source_ref": r.chunk.reference().model_dump()} for r in records]

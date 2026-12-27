@@ -98,7 +98,7 @@ _CITATION_DENSITY = re.compile(r"\b(?:19|20)\d{2}[a-z]?\.(?!\d)|\bIn Proceedings
 CITATION_DENSITY_MIN = 4
 
 
-def exclusion_reason(chunk: Chunk, min_words: int = 4) -> str | None:
+def exclusion_reason(chunk: Chunk, min_words: int = 4, section: str | None = None) -> str | None:
     """Why hybrid_v2 keeps a chunk out of ranking, or None to keep it.
 
     Table-linked chunks are always kept: numeric rows are short but are the
@@ -108,7 +108,7 @@ def exclusion_reason(chunk: Chunk, min_words: int = 4) -> str | None:
     """
     if getattr(chunk, "table_id", None):
         return None
-    if chunk.section == "references" and any(p.search(chunk.text) for p in _CITATION_CUES):
+    if (section or chunk.section) == "references" and any(p.search(chunk.text) for p in _CITATION_CUES):
         return "bibliography_entry"
     if len(_CITATION_DENSITY.findall(chunk.text)) >= CITATION_DENSITY_MIN:
         return "bibliography_entry"
@@ -126,6 +126,8 @@ class HybridV2Retriever(HybridRetriever):
     seed's score position in source order. Delivery stays in score order so
     late sections such as conclusions can reach a word-capped context.
     """
+    strategy = "hybrid_v2"
+
     def __init__(self, index, top_k: int = 50, reranker=None, min_words: int = 4):
         super().__init__(index, top_k=top_k, reranker=reranker)
         self.min_words = min_words
@@ -136,8 +138,9 @@ class HybridV2Retriever(HybridRetriever):
         if not corpus:
             return []
         eligible = []
+        sections = self._sections(corpus)
         for c in corpus:
-            reason = exclusion_reason(c, self.min_words)
+            reason = exclusion_reason(c, self.min_words, sections.get(c.chunk_id))
             if reason:
                 self.exclusion_trace.append({"chunk_id": c.chunk_id, "reason": reason})
             else:
@@ -158,7 +161,7 @@ class HybridV2Retriever(HybridRetriever):
                 seen.add(c.chunk_id)
                 if c.chunk_id == seed.chunk_id:
                     out.append(c.model_copy(update={"retrieval_score": scores[c.chunk_id],
-                        "retrieval_strategy": "hybrid_v2", "score_kind": "rrf",
+                        "retrieval_strategy": self.strategy, "score_kind": "rrf",
                         "reranked": self.reranker is not None}))
                 else:
                     self.expansion_trace.append({"chunk_id": c.chunk_id, "table_id": c.table_id,
@@ -168,6 +171,180 @@ class HybridV2Retriever(HybridRetriever):
                         "retrieval_strategy": "table_link_expansion_v1", "score_kind": "unscored_link",
                         "reranked": False}))
         return [c.model_copy(update={"retrieval_rank": rank}) for rank, c in enumerate(out, 1)]
+
+    def _sections(self, corpus) -> dict[str, str]:
+        """Section labels used for the bibliography filter: the parser's own."""
+        return {}
+
+
+# One search per comparison column (the same vocabulary Ask Qwen again uses)
+# and the sections where that column's evidence usually sits. Section labels
+# come from the parser's heading keywords and are only a preference.
+FIELD_QUERIES = {
+    "problem_statement": "problem challenge issue difficulty motivation existing approaches struggle",
+    "objective": "in this paper we aim our goal objective we propose we introduce",
+    "research_gap": "however existing work lacks limited not addressed gap remains unexplored",
+    "method": "our method approach algorithm we use model architecture technique implementation",
+    "datasets": "dataset benchmark corpus collected constructed evaluation data experiments on",
+    "metrics": "evaluation metrics measure accuracy correlation score precision recall",
+    "results": "results show outperforms improvement achieves table performance compared baselines",
+    "limitations": "limitation limitations drawback weakness however our approach requires unsuitable",
+    "future_scope": "future work we plan to extend in the future further research",
+    "key_findings": "we find our results demonstrate show that conclusion findings",
+    "features": "we propose our framework provides features contributions integration supports enables",
+}
+FIELD_SECTIONS = {
+    "problem_statement": ("abstract", "introduction_related_work"),
+    "objective": ("abstract", "introduction_related_work"),
+    "research_gap": ("introduction_related_work", "abstract"),
+    "method": ("method", "abstract"),
+    "datasets": ("experimental_setup", "method"),
+    "metrics": ("experimental_setup", "results"),
+    "results": ("results", "experimental_setup"),
+    "limitations": ("limitations", "discussion", "conclusion"),
+    "future_scope": ("conclusion", "discussion", "limitations"),
+    "key_findings": ("results", "conclusion", "abstract", "discussion"),
+    "features": ("abstract", "method", "introduction_related_work"),
+}
+SECTION_BOOST = 1.5
+
+# A standalone heading line: "3 Experiments", "3.2 Main Findings", "IV. RESULTS",
+# or (in an appendix) "A Examples". At most two digits, so a reference entry
+# starting with a year ("2019. Latent retrieval ...") is never a heading.
+_HEADING = re.compile(r"^(?:(?P<num>\d{1,2}(?:\.\d{1,2}){0,2})|(?P<roman>[IVX]{1,4})|(?P<letter>[A-H]))\.?\s+"
+                      r"(?P<title>[A-Z][^\n]{2,70})$")
+_PLAIN_HEADINGS = {"abstract": "abstract", "references": "references", "bibliography": "references",
+                   "acknowledgments": "acknowledgments", "acknowledgements": "acknowledgments",
+                   "acknowledgment": "acknowledgments", "acknowledgement": "acknowledgments",
+                   "conclusion": "conclusion", "conclusions": "conclusion", "limitations": "limitations"}
+_SECTION_WORDS = (("introduction_related_work", ("introduction", "related work", "prior work", "background",
+                                                 "preliminar")),
+                  ("limitations", ("limitation", "threats to validity")),
+                  ("conclusion", ("conclusion", "future work", "summary")),
+                  ("results", ("result", "finding", "main findings")),
+                  ("discussion", ("discussion", "analysis", "ablation", "case stud")),
+                  ("experimental_setup", ("experiment", "evaluation", "setup", "dataset", "data set", "benchmark",
+                                          "implementation detail")),
+                  ("method", ("method", "approach", "framework", "model", "architecture", "algorithm",
+                              "proposed", "system", "design")),
+                  ("references", ("reference", "bibliograph")),
+                  ("acknowledgments", ("acknowledg",)),
+                  ("appendix", ("appendix",)))
+
+
+def _heading_section(title: str) -> str | None:
+    low = title.lower()
+    for section, words in _SECTION_WORDS:
+        if any(w in low for w in words):
+            return section
+    return None
+
+
+def infer_sections(chunks) -> dict[str, str]:
+    """Section per chunk ID, re-read from standalone heading lines in source order.
+
+    The parser's labels key on heading words and miss numbered headings that
+    PDF extraction leaves as short paragraphs, so a whole paper can end up as
+    "abstract". This walk is used only as a retrieval preference; stored
+    chunks and their ``section`` field are never changed. A numbered top-level
+    heading with no known word (e.g. "2 Evaluating retrievers in RAG") counts
+    as method before any experiment or result section, else as discussion.
+    """
+    current, seen_experiments, out = "front_matter", False, {}
+    for c in sorted(chunks, key=lambda c: (c.char_start, c.chunk_index)):
+        text = " ".join(c.text.split())
+        if c.block_type != "table" and len(text.split()) <= 10:
+            low = text.lower().rstrip(":. ")
+            match = _HEADING.match(text)
+            if low in _PLAIN_HEADINGS:
+                current = _PLAIN_HEADINGS[low]
+            elif match and not text.endswith(".") and (match["letter"] is None or current in ("references", "appendix")):
+                named = _heading_section(match["title"])
+                if match["letter"]:
+                    current = "appendix" if named in (None, "references") else named
+                elif named:
+                    current = named
+                elif match["num"] is None or "." not in match["num"]:   # unnamed top-level heading
+                    current = "discussion" if seen_experiments else "method"
+                seen_experiments = seen_experiments or current in ("experimental_setup", "results")
+        out[c.chunk_id] = current
+    return out
+
+
+class SectionsRetriever(HybridV2Retriever):
+    """sections_v1: hybrid_v2 cleaning and table expansion, but one ranked list
+    per column, boosted toward that column's sections, and the columns take
+    turns filling the selection so no single column crowds out the others.
+
+    Opt-in. ``fields`` is set by the pipeline to its field set. Each list is
+    RRF of BM25 and dense search for the column's query (optionally re-sorted
+    by a cross-encoder); a passage in a preferred section has its score
+    multiplied by SECTION_BOOST. The trace records which column picked each
+    passage (``field_trace``).
+    """
+    strategy = "sections_v1"
+
+    def __init__(self, index, top_k: int = 50, reranker=None, min_words: int = 4, per_field: int = 20):
+        super().__init__(index, top_k=top_k, reranker=reranker, min_words=min_words)
+        self.per_field = per_field
+        self.fields = tuple(FIELD_QUERIES)
+        self.sections: dict[str, str] = {}
+
+    def _sections(self, corpus) -> dict[str, str]:
+        self.sections = infer_sections(corpus)
+        return self.sections
+
+    def _field_ranking(self, field: str, paper_id: str, corpus, eligible, bm25, tokenize, known, by_id):
+        query = FIELD_QUERIES[field]
+        sparse_scores = bm25.get_scores(tokenize(query))
+        sparse = [eligible[i] for i in sorted(range(len(eligible)), key=lambda i: (-sparse_scores[i], eligible[i].chunk_id))
+                  if sparse_scores[i] > 0][:self.per_field]
+        dense = self.index.search(query, paper_id, self.per_field + (len(corpus) - len(eligible)))
+        for c in dense:
+            if c.chunk_id not in known or c.paper_id != paper_id:
+                raise ValueError("retriever returned unknown chunk identity")
+        dense = [c for c in dense if c.chunk_id in by_id][:self.per_field]
+        scores = {}
+        for ranking in (dense, sparse):
+            for rank, c in enumerate(ranking, 1):
+                scores[c.chunk_id] = scores.get(c.chunk_id, 0) + 1 / (60 + rank)
+        preferred = FIELD_SECTIONS[field]
+        for cid in scores:
+            if self.sections.get(cid, by_id[cid].section) in preferred:
+                scores[cid] *= SECTION_BOOST
+        ranked = sorted(scores, key=lambda k: (-scores[k], k))
+        if self.reranker and ranked:
+            values = self.reranker.predict([[query, by_id[cid].text] for cid in ranked])
+            if len(values) != len(ranked):
+                raise ValueError("reranker score count differs from candidates")
+            ranked = [cid for _, cid in sorted(zip(values, ranked), key=lambda pair: (-float(pair[0]), pair[1]))]
+        return ranked, scores
+
+    def _fuse(self, paper_id: str, corpus, eligible):
+        tokenize = lambda s: re.findall(r"[a-z0-9]+(?:-[a-z0-9]+)*", s.lower())
+        known = {c.chunk_id for c in corpus}
+        by_id = {c.chunk_id: c for c in eligible}
+        self.field_trace = {}
+        if not eligible:
+            return [], {}
+        bm25 = self.bm25_class([tokenize(c.text) for c in eligible])
+        fields = [f for f in self.fields if f in FIELD_QUERIES]
+        lists, best = {}, {}
+        for f in fields:
+            ranked, scores = self._field_ranking(f, paper_id, corpus, eligible, bm25, tokenize, known, by_id)
+            lists[f] = ranked
+            for cid, value in scores.items():
+                best[cid] = max(best.get(cid, 0), value)
+        selected, seen, depth = [], set(), 0
+        while len(selected) < self.top_k and any(depth < len(v) for v in lists.values()):
+            for f in fields:                       # columns take turns, best passage first
+                if depth < len(lists[f]) and lists[f][depth] not in seen and len(selected) < self.top_k:
+                    cid = lists[f][depth]
+                    seen.add(cid)
+                    selected.append(by_id[cid])
+                    self.field_trace.setdefault(f, []).append(cid)
+            depth += 1
+        return selected, best
 
 
 class TableAwareRetriever(FiveQueryRetriever):

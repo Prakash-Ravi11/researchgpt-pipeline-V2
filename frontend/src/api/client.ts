@@ -33,6 +33,7 @@ export const RETRIEVAL_OPTIONS: { value: Retrieval; label: string }[] = [
   { value: 'table_aware_v1', label: 'table_aware_v1' },
   { value: 'hybrid', label: 'hybrid (BM25 + dense)' },
   { value: 'hybrid_v2', label: 'hybrid_v2 (hybrid without reference-list entries, plus linked tables)' },
+  { value: 'sections_v1', label: 'sections_v1 (passages chosen per column, from that column\'s sections)' },
 ]
 
 export const ACTIVE_JOB_STATES: ReadonlySet<string> = new Set(['QUEUED', 'RUNNING'])

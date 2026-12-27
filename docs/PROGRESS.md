@@ -1,5 +1,44 @@
 # Progress
 
+### sections_v1 retrieval: one search per column, sections re-read - 2026-12-27
+
+Branch `feat/section-chunks` from `feat/kaggle-offload` (user-approved). The
+parser's section labels key on heading words and miss numbered headings that
+PDF extraction leaves as short paragraphs: in Ragas 32 of 42 passages that
+hybrid_v2 delivered were labelled "abstract" and 9 carried reference-entry
+labels ("2019. latent retrieval ..."); in eRAG 23 of 28 were
+"experimental_setup" and none "results".
+
+Change (opt-in retrieval mode `sections_v1`; parser, stored chunks, chunk IDs
+and every other mode unchanged):
+- `infer_sections(chunks)`: re-reads standalone heading lines in source order
+  ("3.2 Main Findings", "IV. RESULTS", "References", appendix "A ..."; at most
+  two digits, so a year never starts a heading). Used only as a retrieval
+  preference and recorded in `trace.retrieval_sections`.
+- `SectionsRetriever` (subclass of hybrid_v2): the bibliography filter uses the
+  re-read labels; one BM25 + dense RRF list per column (FIELD_QUERIES, now
+  shared with Ask Qwen again), scores x1.5 in the column's preferred sections
+  (FIELD_SECTIONS); columns take turns filling the 50-passage selection; table
+  expansion as hybrid_v2; `trace.retrieval_fields` says which column picked
+  each passage. Optional cross-encoder hook per column (for the reranker step).
+- `hybrid_v2` behaviour unchanged (its filter takes an optional section).
+- Frontend: sections_v1 in the retrieval list; OpenAPI and types regenerated.
+
+Validation:
+- tests/test_sections_retrieval.py (2, synthetic chunks, test encoder).
+  Full suite 274 passed. Frontend lint clean, typecheck and build OK.
+- Fixture evaluation: every scored value identical to
+  research/evidence/fixture_evaluation.json (only latency and memory differ).
+- Retrieval only, no model call, on the two reference papers (scratch copy of
+  their index; script cmp_sections.py), at the 2,500-word context:
+  Ragas: delivered 48 (hybrid_v2 42); excluded 37 (23), no reference entries
+  delivered (hybrid_v2: 9). eRAG: delivered 26 (28); re-read sections of
+  delivered passages abstract 4, introduction 4, method 1, setup 7, results 8,
+  conclusion 1, acknowledgments 1 (hybrid_v2: setup 23, abstract 5 by parser
+  label). Every passage cited by an earlier VERIFIED value of these papers is
+  delivered by both modes (that set is biased toward what earlier runs saw).
+- Not yet measured with Qwen: whether more cells verify. Needs a model run.
+
 ### Kaggle runner: reuse the saved index on import - 2026-12-26
 
 An imported paper runs again locally (the request check needs it), and that
