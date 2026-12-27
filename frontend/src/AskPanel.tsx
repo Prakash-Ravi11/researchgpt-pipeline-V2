@@ -3,7 +3,10 @@ import { API_BASE, errorMessage, type AskRequest } from './api/client'
 
 // Events of POST /api/projects/{id}/ask (newline-delimited JSON; see pipeline/chat.py).
 type ChatPassage = { number: number; paper_id: string; ref: number; title: string; section: string; chunk_id: string; text: string }
-type Citation = { number: number; quote: string; verified: boolean; reason: string | null; ref: number | null }
+type Citation = {
+  number: number; cited_number: number; quote: string; point: string; verified: boolean; relocated: boolean
+  reason: string | null; ref: number | null
+}
 type Done = { answer: string; citations: Citation[]; verified: number; cited: number; seconds: number; note?: string }
 type ChatEvent =
   | { type: 'status'; text: string }
@@ -21,6 +24,17 @@ const REASONS: Record<string, string> = {
   quote_not_in_passage: 'not found word for word in that passage',
   quote_ambiguous: 'found in more than one place',
   no_such_passage: 'cites a passage that was not given',
+}
+
+// Qwen answers in JSON ({"points": [{"passage", "quote", "point"}]}). While it
+// streams, each finished "point" string is shown as soon as it is complete.
+const POINT = /"point"\s*:\s*("(?:[^"\\]|\\.)*")/g
+function streamedPoints(raw: string): string[] {
+  const out: string[] = []
+  for (const m of raw.matchAll(POINT)) {
+    try { out.push(JSON.parse(m[1]) as string) } catch { /* not finished yet */ }
+  }
+  return out
 }
 
 /** Calls onEvent for each event line of an NDJSON response as it arrives. */
@@ -68,7 +82,7 @@ export function AskPanel({ projectId }: { projectId: string }) {
       await readEvents(response, e => {
         if (e.type === 'status') update(index, () => ({ status: e.text + '…' }))
         else if (e.type === 'passages') update(index, () => ({ passages: e.passages, status: `Qwen is reading ${e.passages.length} passage(s)…` }))
-        else if (e.type === 'token') update(index, t => ({ answer: t.answer + e.text, status: null }))
+        else if (e.type === 'token') update(index, t => ({ answer: t.answer + e.text, status: 'Qwen is writing the answer…' }))
         else if (e.type === 'done') update(index, () => ({ done: e, answer: e.answer, status: null }))
         else if (e.type === 'error') update(index, () => ({ error: e.message, status: null }))
       })
@@ -81,8 +95,9 @@ export function AskPanel({ projectId }: { projectId: string }) {
     <section className="card">
       <h2>Ask the papers</h2>
       <p className="muted">
-        Answers come only from passages of this project’s finished papers. Qwen must quote them, and every quote is
-        checked word for word. Each question is answered on its own. On this computer an answer can take a few minutes.
+        Answers come only from passages of this project’s finished papers. Each point Qwen makes comes with a quote,
+        and every quote is checked word for word. Each question is answered on its own. On this computer an answer can
+        take a minute or two.
       </p>
       {shown.map((t, i) => <TurnView key={i} turn={t} />)}
       <form onSubmit={ask} className="ask-form">
@@ -101,12 +116,15 @@ function TurnView({ turn }: { turn: Turn }) {
     <article className="turn">
       <p className="question">{turn.question}</p>
       {turn.status && <p className="muted" role="status">{turn.status}</p>}
-      {turn.answer && <p className="answer">{turn.answer}</p>}
+      {!done && turn.answer && (
+        <ul className="answer">{streamedPoints(turn.answer).map((point, i) => <li key={i}>{point}</li>)}</ul>
+      )}
       {turn.error && <p className="error" role="alert">{turn.error}</p>}
       {done && done.note === 'no_passages' && <p className="muted">No passages matched this question.</p>}
-      {done && done.note !== 'no_passages' && (
+      {done && done.note === 'no_answer' && <p className="muted">Qwen found nothing in these passages that answers the question.</p>}
+      {done && !done.note && (
         done.cited === 0
-          ? <p className="error">No quote in this answer could be checked against the papers: treat it as unsupported.</p>
+          ? <p className="error">Qwen gave no quote for this answer: treat it as unsupported.</p>
           : <>
               <p className={done.verified === done.cited ? 'muted' : 'error'}>
                 {done.verified} of {done.cited} quote(s) found word for word in the papers · {done.seconds} s
@@ -114,7 +132,9 @@ function TurnView({ turn }: { turn: Turn }) {
               <ul className="citations">
                 {done.citations.map((c, i) => (
                   <li key={i} className={c.verified ? 'found' : 'not-found'}>
-                    <span>{c.verified ? '✓' : '✗'} [{c.number}]{c.ref != null && ` paper [${c.ref}]`}</span> “{c.quote}”
+                    <div className="answer">{c.point}</div>
+                    <span>{c.verified ? '✓' : '✗'} P{c.number}{c.ref != null && ` · paper [${c.ref}]`}</span> “{c.quote}”
+                    {c.relocated && <span className="muted"> · Qwen cited P{c.cited_number}; the quote is in P{c.number}</span>}
                     {!c.verified && c.reason && <span className="muted"> · {REASONS[c.reason] ?? c.reason}</span>}
                   </li>
                 ))}
@@ -127,7 +147,7 @@ function TurnView({ turn }: { turn: Turn }) {
           <ol className="passages">
             {turn.passages.map(p => (
               <li key={p.number} value={p.number}>
-                <span className="muted">paper [{p.ref}] {p.title} · {p.section || 'body'}</span>
+                <span className="muted">P{p.number} · paper [{p.ref}] {p.title} · {p.section || 'body'}</span>
                 <div>{p.text}</div>
               </li>
             ))}

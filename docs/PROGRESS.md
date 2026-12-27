@@ -1,5 +1,32 @@
 # Progress
 
+### Ask the papers: JSON answers with a quote per point - 2026-12-28
+
+On the user's 10-paper project (dsdsd) the free-text chat answered
+"Which metrics are used to evaluate the retrieval component?" with one vague
+sentence and no quotation marks (0 quotes checked), although the passages named
+the metrics. A stricter free-text prompt plus checking of unquoted "(Pn)"
+citations still gave 0 of 8 verified on 3 questions: Qwen 2.5 7B paraphrased or
+put quotes in parentheses.
+
+Change (`pipeline/chat.py`, `AskPanel.tsx`): Qwen answers with Ollama structured
+output, `{"points": [{"passage", "quote", "point"}]}`. Each quote is checked in
+its passage, or accepted in exactly one other passage and marked relocated (as
+in table verification). Passages are shown to the model with line breaks as
+spaces, so "compara- tive" is accepted as a line-break hyphen. The panel shows
+each point as soon as it is complete while Qwen writes, then every point with
+its quote and a check mark or cross. A non-JSON answer ends with an error event;
+an empty list says the passages do not answer.
+
+Validation (live, real Qwen on CPU through the user's backend, project dsdsd):
+- Same 3 questions: 7 of 8 quotes verified (2 of them relocated), 69-126 s
+  each; answers name NQ/FEVER/WoW, the MIRAGE benchmark, MAP/Recall/nDCG.
+- The 1 failure was "compara- tive"; with the line-break fix that exact quote
+  now resolves against the stored passage (not re-run through Qwen).
+- tests/test_paper_chat.py (4 tests, scripted model): checking, relocation,
+  ambiguity, repeated quotes, JSON parsing, the streamed endpoint, non-JSON.
+  Full suite 281 passed. Frontend lint and build OK.
+
 ### Second Kaggle batch imported; Ask Qwen again always runs locally - 2026-12-28
 
 After the exact-search fix the 2 refused papers were retried (prepared again)
