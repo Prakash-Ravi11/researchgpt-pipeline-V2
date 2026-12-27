@@ -1,0 +1,139 @@
+# CI: the backend offline regression suite plus an API startup check, and the
+# frontend build (lint, type-check, generated API types).
+# Runs for both contributors' branches and for PRs, so a change from either
+# side that breaks the other side's code fails here.
+# The suite needs no GPU, Ollama, model weights, Kaggle access or network
+# beyond package installation (see docs/TESTING.md).
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - feature/evidence-pipeline-integration
+      - rest-of-the-implementations
+      - "chore/**"
+      - "ci/**"
+      - "feat/**"
+      - "deploy/**"
+  pull_request:
+    branches:
+      - main
+      - rest-of-the-implementations
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.13 is the documented reference interpreter; 3.11 is the oldest
+        # version this suite has been validated on (pyproject allows >=3.10).
+        python: ["3.11", "3.13"]
+    env:
+      PYTHONNOUSERSITE: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+      ANONYMIZED_TELEMETRY: "False"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            requirements-tested.txt
+
+      - name: Install CPU PyTorch
+        run: python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.8.0+cpu"
+
+      - name: Install project and test dependencies
+        run: >-
+          python -m pip install --index-url https://pypi.org/simple
+          --constraint requirements-tested.txt
+          "transformers==4.55.2" "tokenizers==0.21.4"
+          -e ".[retrieval,hybrid,inference,test]"
+
+      - name: Check installed dependencies
+        run: |
+          python -m pip check
+          # A missing optional package must fail here, not silently skip tests.
+          python -B -c "import rank_bm25, torch, transformers, chromadb, lmformatenforcer, interegular, filelock"
+
+      - name: Run offline test suite
+        run: |
+          # pytest creates --basetemp itself but not its parent directory.
+          mkdir -p .pytest-tmp test-results
+          python -X utf8 -B -m pytest -p no:cacheprovider tests -q --tb=short \
+            --basetemp=.pytest-tmp/ci --junitxml=test-results/junit.xml
+
+      - name: Start API and check /health
+        run: |
+          python -m uvicorn api.main:app --host 127.0.0.1 --port 8000 > test-results/uvicorn.log 2>&1 &
+          python - <<'EOF'
+          import json, sys, time, urllib.request
+          for _ in range(60):
+              try:
+                  with urllib.request.urlopen("http://127.0.0.1:8000/health", timeout=2) as response:
+                      body = json.load(response)
+                  print(body)
+                  sys.exit(0 if body.get("status") == "ok" else 1)
+              except OSError:
+                  time.sleep(1)
+          sys.exit("API did not answer /health within 60 seconds")
+          EOF
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-python-${{ matrix.python }}
+          path: test-results/
+          if-no-files-found: ignore
+
+  frontend:
+    # The React + TypeScript + Vite app in frontend/. The backend job's
+    # tests/test_openapi_contract.py already fails if frontend/openapi.json is
+    # stale; this job fails if the generated TypeScript types are stale too.
+    name: Frontend build (Node 22)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check generated API types match openapi.json
+        run: |
+          npm run gen:api
+          git diff --exit-code -- src/api/schema.d.ts
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type-check and build
+        run: npm run build

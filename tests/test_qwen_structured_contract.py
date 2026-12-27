@@ -138,7 +138,7 @@ def test_unsupported_schema_shape_never_falls_back_to_unconstrained_json():
 def test_runner_passes_constraint_and_still_preserves_invalid_eos_output(tmp_path, monkeypatch, over_budget):
     """Injected CPU model deliberately ignores the mask; post-validation must fail."""
     import transformers
-    from kaggle.run_inference import main
+    from research.kaggle.run_inference import main
     from pipeline.inference.packages import digest, create_input
     from pipeline.extraction.selection import SYSTEM
     inp, _, packet, runtime, _ = package(tmp_path)

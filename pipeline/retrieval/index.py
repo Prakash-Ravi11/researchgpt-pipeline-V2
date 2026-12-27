@@ -86,23 +86,39 @@ class ChromaIndex:
         if stale:
             self.collection.delete(ids=sorted(stale))
 
+    def drop(self) -> None:
+        """Delete this project's whole collection (all papers' chunks and vectors)."""
+        self.client.delete_collection(self.collection.name)
+
     def all_chunks(self, paper_id: str) -> list[Chunk]:
         result = self.collection.get(where={"paper_id": paper_id}, include=["metadatas"])
         return sorted([Chunk.model_validate_json(m["chunk_json"]) for m in result["metadatas"]],
                       key=lambda c: c.chunk_index)
 
     def search(self, query: str, paper_id: str, n: int = 50) -> list[Chunk]:
-        count = len(self.collection.get(where={"paper_id": paper_id})["ids"])
-        if not count:
+        """Exact cosine search over one paper's stored vectors.
+
+        Chroma's HNSW index is approximate, and with a paper filter its results
+        depend on every other paper in the project: adding papers could change
+        which passages a paper gets (seen as a Kaggle answer refused with
+        RemoteRequestChanged). A paper has a few hundred chunks, so scoring all
+        of them is cheap, and the result depends only on the paper and query.
+        Ties are broken by chunk id."""
+        import numpy as np
+        stored = self.collection.get(where={"paper_id": paper_id}, include=["embeddings", "metadatas"])
+        if not stored["ids"]:
             return []
-        result = self.collection.query(query_embeddings=self.encoder.encode([query]),
-            where={"paper_id": paper_id}, n_results=min(n, count), include=["metadatas", "distances"])
-        chunks = [Chunk.model_validate_json(m["chunk_json"]) for m in result["metadatas"][0]]
-        self.query_trace.append({"query": query, "strategy": "dense_cosine", "requested_hits": n,
-            "hits": [{"chunk_id": c.chunk_id, "rank": rank, "score": 1-float(distance),
-                      "distance": float(distance), "score_kind": "cosine_similarity",
-                      "source_ref": c.reference().model_dump()} for rank, (c, distance)
-                     in enumerate(zip(chunks, result["distances"][0]), 1)]})
+        vectors = np.asarray(stored["embeddings"], dtype=np.float64)
+        q = np.asarray(self.encoder.encode([query]), dtype=np.float64)[0]
+        norms = np.linalg.norm(vectors, axis=1) * np.linalg.norm(q)
+        distances = 1.0 - (vectors @ q) / np.where(norms == 0, 1.0, norms)
+        order = sorted(range(len(stored["ids"])), key=lambda i: (round(float(distances[i]), 12), stored["ids"][i]))[:n]
+        chunks = [Chunk.model_validate_json(stored["metadatas"][i]["chunk_json"]) for i in order]
+        self.query_trace.append({"query": query, "strategy": "dense_cosine_exact", "requested_hits": n,
+            "hits": [{"chunk_id": c.chunk_id, "rank": rank, "score": 1-float(distances[i]),
+                      "distance": float(distances[i]), "score_kind": "cosine_similarity",
+                      "source_ref": c.reference().model_dump()} for rank, (c, i)
+                     in enumerate(zip(chunks, order), 1)]})
         return chunks
 
     def release_encoder(self):

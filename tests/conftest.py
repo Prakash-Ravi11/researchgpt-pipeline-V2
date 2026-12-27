@@ -30,3 +30,18 @@ def pytest_collection_modifyitems(items):
         mocked = mocked or item.originalname in names_with_doubles
         mocked = mocked or "monkeypatch" in item.fixturenames
         item.user_properties.extend([("classification", category), ("mocks_or_doubles", str(bool(mocked)))])
+
+
+@pytest.fixture(autouse=True)
+def _isolated_job_db(tmp_path_factory):
+    # Apps created without job_db would otherwise open data/jobs.sqlite3 in
+    # the working tree. Set the variable directly rather than through
+    # monkeypatch, so the mock classification above is unaffected.
+    import os
+    previous = os.environ.get("RGPT_JOB_DB")
+    os.environ["RGPT_JOB_DB"] = str(tmp_path_factory.mktemp("jobs") / "jobs.sqlite3")
+    yield
+    if previous is None:
+        os.environ.pop("RGPT_JOB_DB", None)
+    else:
+        os.environ["RGPT_JOB_DB"] = previous

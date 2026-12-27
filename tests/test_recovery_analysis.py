@@ -1,6 +1,6 @@
 import json
 import pytest
-from scripts.analyze_real_paper import main
+from research.scripts.analyze_real_paper import main
 
 pytestmark = pytest.mark.unit
 

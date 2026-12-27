@@ -9,19 +9,19 @@ import zipfile
 import jsonschema
 import pytest
 
-from kaggle.bootstrap import bootstrap_input
-from kaggle.environment import check_dependencies, check_profile
+from research.kaggle.bootstrap import bootstrap_input
+from research.kaggle.environment import check_dependencies, check_profile
 from pipeline.extraction.clients import parse_object
 from pipeline.extraction.prompt import FIELDS
 from pipeline.extraction.selection import SYSTEM
 from pipeline.inference.packages import create_input, create_result, digest, import_result, validate_input, write_json
-from scripts.build_recovery_notebook import render, instructions
+from research.scripts.build_recovery_notebook import render, instructions
 from tests.test_inference_packages import package
 from tests.test_semantic_binding import source_fixture
 
 
 def code_archive(inp, manifest, members=None):
-    members = members or {'kaggle/bootstrap.py': Path('kaggle/bootstrap.py').read_bytes()}
+    members = members or {'research/kaggle/bootstrap.py': Path('research/kaggle/bootstrap.py').read_bytes()}
     with zipfile.ZipFile(inp / 'code.zip', 'x', zipfile.ZIP_DEFLATED) as archive:
         for name, content in members.items():
             archive.writestr(name, content)
@@ -54,7 +54,7 @@ def test_exact_zip_transport_stages_original_manifest_and_safe_source(tmp_path, 
     assert staged != mount and source.name.endswith('-03')
     assert (staged / 'code.zip').read_bytes() == (inp / 'code.zip').read_bytes()
     assert (staged / 'input-manifest.json').read_bytes() == (inp / 'input-manifest.json').read_bytes()
-    assert (source / 'kaggle/bootstrap.py').read_bytes() == Path('kaggle/bootstrap.py').read_bytes()
+    assert (source / 'research/kaggle/bootstrap.py').read_bytes() == Path('research/kaggle/bootstrap.py').read_bytes()
     assert not (source / 'untrusted.py').exists()
     validate_input(staged, sha)
     for name in ('rgpt-result-01', 'rgpt-result-02', 'rgpt-inference-env'):
@@ -139,7 +139,7 @@ def test_full_actual_response_never_imports_as_verified_even_if_claimed_complete
 
 
 def test_profile_is_specific_and_never_upgrades_base_torch_or_numpy():
-    profile = json.loads(Path('kaggle/runtime-cu130.json').read_text())
+    profile = json.loads(Path('research/kaggle/runtime-cu130.json').read_text())
     facts = {'python_version': '3.13.0', 'torch_version': '2.11.0+cu130', 'torch_cuda': '13.0',
              'packages': copy.deepcopy(profile['overlay_pins'])}
     check_profile(profile, facts)
@@ -164,7 +164,7 @@ def test_overlay_transitive_dependencies_are_checked_without_install_fallback():
 
 
 def test_environment_failure_writes_diagnostics_without_running_model(tmp_path, monkeypatch):
-    import kaggle.environment as environment
+    import research.kaggle.environment as environment
     runtime = tmp_path / 'runtime.json'
     write_json(runtime, {'environment_profile': {}})
     report = tmp_path / 'environment.json'
@@ -181,14 +181,14 @@ def test_environment_failure_writes_diagnostics_without_running_model(tmp_path, 
 
 def test_generated_notebook_uses_packaged_bootstrap_and_one_integrated_overlay_setup(tmp_path):
     original, _, packet, runtime, _ = package(tmp_path / 'base')
-    profile = json.loads(Path('kaggle/runtime-cu130.json').read_text())
+    profile = json.loads(Path('research/kaggle/runtime-cu130.json').read_text())
     requirements = Path(profile['requirements_file']).read_bytes()
     profile['requirements_sha256'] = digest(requirements)
     runtime['environment_profile'] = profile
     inp = tmp_path / 'profile-input'
     req = json.loads((original / 'request.json').read_text())
     manifest = create_input(inp, packet, [{'role': 'system', 'content': SYSTEM}, req['messages'][-1]], runtime)
-    code_archive(inp, manifest, {'kaggle/bootstrap.py': Path('kaggle/bootstrap.py').read_bytes(),
+    code_archive(inp, manifest, {'research/kaggle/bootstrap.py': Path('research/kaggle/bootstrap.py').read_bytes(),
                                profile['requirements_file']: requirements})
     notebook = render(inp)
     code = [c for c in notebook['cells'] if c['cell_type'] == 'code']
@@ -196,11 +196,12 @@ def test_generated_notebook_uses_packaged_bootstrap_and_one_integrated_overlay_s
     for cell in code:
         assert cell['outputs'] == [] and cell['execution_count'] is None
         compile(''.join(cell['source']), 'notebook', 'exec')
-    assert Path('kaggle/bootstrap.py').read_text() in ''.join(code[1]['source'])
+    assert Path('research/kaggle/bootstrap.py').read_text() in ''.join(code[1]['source'])
     setup = ''.join(code[2]['source'])
     assert "rgpt_python = Path(sys.executable)" in setup
     assert "'--target'" in setup and "'--no-deps'" in setup and "'venv'" not in setup
-    assert "'--upgrade'" not in setup and 'kaggle.environment' in setup
+    assert "'--upgrade'" not in setup and 'research.kaggle.environment' in setup
+    assert "'-m','research.kaggle.run_inference'" in ''.join(code[4]['source'])
     assert notebook['metadata']['researchgpt']['attempt'] == '03'
     procedure = instructions(notebook)
     assert 'REPLACE entire cell' in procedure and notebook['metadata']['researchgpt']['input_manifest_sha256'] in procedure
@@ -221,3 +222,30 @@ def test_generated_notebook_uses_packaged_bootstrap_and_one_integrated_overlay_s
     create_result(remote, inp, json.dumps(data), data, execution)
     accepted = import_result(inp, remote).fields['metrics'][0]
     assert accepted.verification_state == 'VERIFIED' and accepted.review_status == 'needs_human_review'
+
+
+def test_generated_notebook_keeps_legacy_kaggle_layout_for_pre_restructure_packages(tmp_path):
+    # Packages exported before the research/ restructure (v2-v4) archive the
+    # runner at top-level kaggle/; regenerated notebooks must still call it there.
+    original, _, packet, runtime, _ = package(tmp_path / 'base')
+    profile = json.loads(Path('research/kaggle/runtime-cu130.json').read_text())
+    profile['requirements_file'] = 'kaggle/requirements-kaggle-cu130.txt'
+    requirements = Path('research/kaggle/requirements-kaggle-cu130.txt').read_bytes()
+    profile['requirements_sha256'] = digest(requirements)
+    runtime['environment_profile'] = profile
+    inp = tmp_path / 'legacy-input'
+    req = json.loads((original / 'request.json').read_text())
+    manifest = create_input(inp, packet, [{'role': 'system', 'content': SYSTEM}, req['messages'][-1]], runtime)
+    code_archive(inp, manifest, {'kaggle/bootstrap.py': Path('research/kaggle/bootstrap.py').read_bytes(),
+                               profile['requirements_file']: requirements})
+    code = [''.join(c['source']) for c in render(inp)['cells'] if c['cell_type'] == 'code']
+    assert "'-m','kaggle.environment'" in code[2] and "'-m','kaggle.run_inference'" in code[4]
+    assert 'research.kaggle' not in ''.join(code)
+
+
+def test_runner_layout_rejects_archive_without_bootstrap():
+    from research.scripts.build_recovery_notebook import runner_layout
+    assert runner_layout(['research/kaggle/bootstrap.py']) == ('research/kaggle/bootstrap.py', 'research.kaggle')
+    assert runner_layout(['kaggle/bootstrap.py']) == ('kaggle/bootstrap.py', 'kaggle')
+    with pytest.raises(ValueError):
+        runner_layout(['pipeline/__init__.py'])

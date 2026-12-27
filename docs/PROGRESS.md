@@ -1,5 +1,1323 @@
 # Progress
 
+### Ask the papers: JSON answers with a quote per point - 2026-12-28
+
+On the user's 10-paper project (dsdsd) the free-text chat answered
+"Which metrics are used to evaluate the retrieval component?" with one vague
+sentence and no quotation marks (0 quotes checked), although the passages named
+the metrics. A stricter free-text prompt plus checking of unquoted "(Pn)"
+citations still gave 0 of 8 verified on 3 questions: Qwen 2.5 7B paraphrased or
+put quotes in parentheses.
+
+Change (`pipeline/chat.py`, `AskPanel.tsx`): Qwen answers with Ollama structured
+output, `{"points": [{"passage", "quote", "point"}]}`. Each quote is checked in
+its passage, or accepted in exactly one other passage and marked relocated (as
+in table verification). Passages are shown to the model with line breaks as
+spaces, so "compara- tive" is accepted as a line-break hyphen. The panel shows
+each point as soon as it is complete while Qwen writes, then every point with
+its quote and a check mark or cross. A non-JSON answer ends with an error event;
+an empty list says the passages do not answer.
+
+Validation (live, real Qwen on CPU through the user's backend, project dsdsd):
+- Same 3 questions: 7 of 8 quotes verified (2 of them relocated), 69-126 s
+  each; answers name NQ/FEVER/WoW, the MIRAGE benchmark, MAP/Recall/nDCG.
+- The 1 failure was "compara- tive"; with the line-break fix that exact quote
+  now resolves against the stored passage (not re-run through Qwen).
+- tests/test_paper_chat.py (4 tests, scripted model): checking, relocation,
+  ambiguity, repeated quotes, JSON parsing, the streamed endpoint, non-JSON.
+  Full suite 281 passed. Frontend lint and build OK.
+
+### Second Kaggle batch imported; Ask Qwen again always runs locally - 2026-12-28
+
+After the exact-search fix the 2 refused papers were retried (prepared again)
+and a 4-paper batch ran on Kaggle (Tesla T4, 55-205 s per paper; Ragas hit
+the length limit). Before the run, all 4 saved requests were rebuilt offline
+from a copy of the data and matched their SHA-256. Import: all 4 PARTIAL, no
+errors. Verified columns: Ragas 7/11, arxiv:2411.09213 5/11, arxiv:2405.07437
+4/11, arxiv:2509.03787 1/11.
+
+Found: Ask Qwen again copied the paper's request, including
+`extraction_runner: kaggle`, so a one-column re-ask waited for a Kaggle batch.
+Change: the re-ask endpoint queues it with `extraction_runner: local`.
+tests/test_kaggle_offload.py: after an import, a re-ask no longer waits for
+Kaggle (fails on the old code, passes now). Full suite 280 passed.
+
+### Exact per-paper dense search (fixes Kaggle answers refused on import) - 2026-12-27
+
+Branch `feat/exact-paper-search` from `feat/paper-chat` (stacked like the
+earlier items). First real Kaggle run (project dsdsd, 10 papers, Tesla T4,
+50-197 s per paper): the results file held 8 answers (the last 2 papers had
+none and stay WAITING_KAGGLE, as designed); 6 imported (PARTIAL), 2 were
+refused with RemoteRequestChanged.
+
+Cause: `ChromaIndex.search` used Chroma's approximate HNSW query with a
+paper filter. Its results depend on the other papers in the collection, so a
+paper prepared early rebuilt a different passage set after later papers were
+indexed. Rebuilt offline from a copy of the data: eRAG's request matched its
+saved SHA-256 exactly; the survey (arxiv:2405.07437) lost one passage
+("Consistency", chunk 77). On the current collection, 2 of 5 searches for
+arxiv:2509.03787 (990 chunks) differed from exact search.
+
+Change: `search` scores all of the paper's stored vectors exactly (cosine,
+float64, ties by chunk id); trace strategy `dense_cosine_exact`. Retrieval no
+longer depends on what else is in the project. Kaggle batch and results files
+are git-ignored (they hold paper text).
+
+Validation:
+- tests/test_exact_paper_search.py (fixture hash vectors, 256 dimensions,
+  1,000 chunks): exact order, unchanged after adding three papers. Fails on
+  the old code (wrong passage at rank 7), passes now.
+- tests/test_sections_retrieval.py: the Results column's first pick is now
+  asserted to be under "3.2 Main Findings" (P:10 or P:11), not P:10 exactly;
+  the 3-dimensional test encoder gives most passages equal scores, so which
+  column takes P:10 depends on tie order.
+- Full suite 280 passed (111 s). One earlier run under load had 1 failure that
+  was not captured; the known flaky test_six_paper is the likely one.
+- Fixture evaluation: no scored difference.
+- Not yet re-run: the 2 refused papers. They need preparing again with this
+  code (their saved requests came from the approximate search) and a new
+  Kaggle batch.
+
+
+### Ask the papers: chat answers with checked quotes - 2026-12-27
+
+Branch `feat/paper-chat` from `feat/column-fit` (user-approved). New tab "Ask
+the papers": a question about a project's finished papers is answered by
+Qwen (local Ollama) from retrieved passages, streamed as it is written.
+
+Change: `pipeline/chat.py` picks passages (BM25 + dense search over the
+project index, up to 4 per paper and 8 in all, bibliography and
+acknowledgments excluded), labels them P1, P2, ... (papers use [n] for their
+own references) and asks Qwen to quote exact words as `"words" (P2)`. When
+the answer is done, each quote is looked up in its own passage with the same
+matcher as table verification; the UI marks each one verified or not, with
+the reason. `POST /api/projects/{id}/ask` streams NDJSON events (status,
+passages, token, done or error); 404 for an unknown project, 409 when no
+paper has finished. Frontend: `AskPanel.tsx`, turns kept per project,
+passages collapsible. No change to the table pipeline.
+
+Validation:
+- tests/test_paper_chat.py (3 tests, fixture document, scripted model
+  stream): citation checking (right passage, wrong passage, missing passage,
+  paper reference numbers ignored), the streamed endpoint end to end, 404/409.
+- Live, real Qwen 2.5 7B on CPU, real paper (kaggle-e2e scratch project):
+  the first prompt ([n] labels) gave answers citing the paper's own
+  references with no quotes (cited 0). After P labels and a worked example:
+  "Which metrics are used to evaluate the retrieval component..." cited 1,
+  verified 1 (40.6 s); "What limitations or open challenges..." cited 1,
+  verified 1 (18.3 s). Answers are short (one quoted sentence each).
+- Docker: `docker-compose build` and `up -d` with this branch; backend
+  healthy. Through nginx on :8080 (project sfsf, 10 papers, host Ollama):
+  "What evaluation metrics do these papers use?" streamed (passages at 50 s,
+  done at 115 s); cited 1, verified 0, and the rejection was correct: Qwen
+  joined two non-adjacent sentences and reworded the second.
+- Full suite 279 passed. Fixture evaluation: no scored difference. Frontend
+  lint, typecheck and build OK; OpenAPI and types regenerated.
+- Limits: three live questions; Qwen 7B sometimes misquotes (caught and shown
+  as not verified); quotes are checked, the prose
+  around them is not; on CPU the first token takes 10 to 45 s.
+
+
+### column_fit_v1: withhold real quotes that do not answer their column - 2026-12-27
+
+Branch `feat/column-fit` from `feat/reranker` (user-approved). Verification
+proves a quote is word for word in the paper, not that it answers its column
+(e.g. "Results in Table 4 reveal three key findings." as Metrics).
+
+Change: `pipeline/evidence/fit.py` cue lists for metrics, datasets, results,
+key_findings, limitations and future_scope; open columns (objective, method,
+features, problem statement, research gap) are not checked. New rule set
+`column_fit_v1` = quote_relocation_v1 + the fit check (last step of
+verification; reason `off_topic_for_field`, explained in the drawer). No
+model call, so Re-verify applies it to saved answers. Search and compare and
+the Re-verify button now use column_fit_v1 (ReverifyRequest default too);
+strict_v1 stays the research baseline.
+
+Validation:
+- Replay on every VERIFIED cell of the newest run per paper in the local dev
+  database, the Docker database (sfsf), the reference-paper copy and the
+  Kaggle end-to-end copy (replay_fit.py, no model call): first cue lists
+  withheld 5 of 31 checked cells; 4 were right (a code-release sentence and
+  two non-future sentences as Future scope, a garbled table header as
+  Datasets), 1 wrong (a Limitations sentence with "unsuitable"). After adding
+  unsuitable/need to/lack: 4 of 31 withheld, all four judged right.
+- tests/test_quote_matching.py: verifier-level check on the eRAG code-release
+  sentence, cue checks per column. Re-verify and compare tests updated to the
+  new rule. Full suite 276 passed. Fixture evaluation: no scored difference.
+  Frontend lint, typecheck and build OK; OpenAPI and types regenerated.
+- Limits: cue lists are English keyword rules, judged on 31 cells from a few
+  papers; a model-based judge was not used (minutes per cell on CPU).
+
+### sections_rerank_v1 (bge-reranker-v2-m3) and acknowledgments filter - 2026-12-27
+
+Branch `feat/reranker` from `feat/section-chunks` (user-approved, as was the
+download). Model: BAAI/bge-reranker-v2-m3 at revision 953dc6f6f85a1b2d...,
+2.27 GB, in the Hugging Face cache (Windows refused the cache's symlinks for
+two small tokenizer files; they were copied from the cache's own blobs after
+matching the blob IDs Hugging Face publishes for that revision).
+
+Change (opt-in retrieval mode `sections_rerank_v1`; other modes unchanged):
+- `pipeline/retrieval/rerank.py`: CrossEncoderReranker, lazy, local files only
+  unless RGPT_ALLOW_MODEL_DOWNLOAD=1, released after each paper's retrieval
+  (memory free before Ollama loads Qwen).
+- `SectionsRerankRetriever`: sections_v1 with each column's candidates
+  re-sorted by the cross-encoder for that column's query, +0.5 to the score
+  in a preferred section; `trace.retrieval_rerank` keeps the top 5 per column.
+- sections_v1 (both modes) now leaves out passages under a re-read
+  Acknowledgments heading: on eRAG, Future scope had picked "This work was
+  supported in part by ...". hybrid_v2 never sees that label.
+
+Validation:
+- tests/test_sections_retrieval.py 3 (keyword reranker double; reranker
+  released once). Full suite 275 passed. Fixture evaluation: no scored
+  difference from the committed baseline.
+- Real model, retrieval only, CPU, the two reference papers (cmp_rerank.py):
+  reranking takes 199.6 s (Ragas) and 241.4 s (eRAG) vs 13.0 s and 1.4 s
+  for sections_v1. First picks differ for some columns, mixed: Metrics better
+  on both (a metric definition; the Table 1 caption), eRAG Results worse
+  (picks the research question). Not worth ~4 CPU minutes per paper as a
+  default; sections_v1 is the recommended mode. Not yet measured with Qwen.
+
+### sections_v1 retrieval: one search per column, sections re-read - 2026-12-27
+
+Branch `feat/section-chunks` from `feat/kaggle-offload` (user-approved). The
+parser's section labels key on heading words and miss numbered headings that
+PDF extraction leaves as short paragraphs: in Ragas 32 of 42 passages that
+hybrid_v2 delivered were labelled "abstract" and 9 carried reference-entry
+labels ("2019. latent retrieval ..."); in eRAG 23 of 28 were
+"experimental_setup" and none "results".
+
+Change (opt-in retrieval mode `sections_v1`; parser, stored chunks, chunk IDs
+and every other mode unchanged):
+- `infer_sections(chunks)`: re-reads standalone heading lines in source order
+  ("3.2 Main Findings", "IV. RESULTS", "References", appendix "A ..."; at most
+  two digits, so a year never starts a heading). Used only as a retrieval
+  preference and recorded in `trace.retrieval_sections`.
+- `SectionsRetriever` (subclass of hybrid_v2): the bibliography filter uses the
+  re-read labels; one BM25 + dense RRF list per column (FIELD_QUERIES, now
+  shared with Ask Qwen again), scores x1.5 in the column's preferred sections
+  (FIELD_SECTIONS); columns take turns filling the 50-passage selection; table
+  expansion as hybrid_v2; `trace.retrieval_fields` says which column picked
+  each passage. Optional cross-encoder hook per column (for the reranker step).
+- `hybrid_v2` behaviour unchanged (its filter takes an optional section).
+- Frontend: sections_v1 in the retrieval list; OpenAPI and types regenerated.
+
+Validation:
+- tests/test_sections_retrieval.py (2, synthetic chunks, test encoder).
+  Full suite 274 passed. Frontend lint clean, typecheck and build OK.
+- Fixture evaluation: every scored value identical to
+  research/evidence/fixture_evaluation.json (only latency and memory differ).
+- Retrieval only, no model call, on the two reference papers (scratch copy of
+  their index; script cmp_sections.py), at the 2,500-word context:
+  Ragas: delivered 48 (hybrid_v2 42); excluded 37 (23), no reference entries
+  delivered (hybrid_v2: 9). eRAG: delivered 26 (28); re-read sections of
+  delivered passages abstract 4, introduction 4, method 1, setup 7, results 8,
+  conclusion 1, acknowledgments 1 (hybrid_v2: setup 23, abstract 5 by parser
+  label). Every passage cited by an earlier VERIFIED value of these papers is
+  delivered by both modes (that set is biased toward what earlier runs saw).
+- Not yet measured with Qwen: whether more cells verify. Needs a model run.
+
+### Kaggle runner: reuse the saved index on import - 2026-12-26
+
+An imported paper runs again locally (the request check needs it), and that
+re-embedded the whole paper although it was indexed when prepared. Now
+`EvidencePipeline.reuse_index` (opt-in, set only for a run with an imported
+Kaggle answer) skips `replace_paper` when the index already holds exactly the
+same chunks (corpus SHA-256 of `all_chunks` equals the parsed chunks);
+otherwise it re-indexes as before. `trace.index_reused` records it.
+
+Validation: tests/test_kaggle_offload.py now 7 (index written once across
+prepare and import; reuse only when the stored chunks match, rebuilt after
+they change). Full suite 272 passed. Real paper (scratch copy, replayed
+answer, no model call): 36.2 s with reuse (indexing 0.2 s, retrieval 28.3 s
+incl. BGE-M3 load) vs 190.9 s rebuilding (indexing 183.5 s); both PARTIAL.
+
+### Run Qwen on a free Kaggle GPU (opt-in Kaggle runner) - 2026-12-26
+
+Branch `feat/kaggle-offload`, created from `deploy/docker` with the user's
+approval. The laptop has no NVIDIA GPU (i7-1360P, 16 GB, Iris Xe; Ollama
+reports size_vram 0), so Qwen takes about 15 min per paper. The user chose
+the free option, Kaggle, as a batch export and import (no tunnel to Kaggle).
+
+Change (local runs unchanged; `extraction_runner` defaults to `local`):
+- `pipeline/extraction/remote.py`: `request_digest` (SHA-256 of canonical
+  JSON), `RemoteModelPending` (a BaseException, so the pipeline and re-ask
+  do not turn the pause into a failure), `deferred_transport`,
+  `replay_transport` (raises `RemoteRequestChanged` unless the rebuilt
+  request is identical). `OllamaClient(transport=...)` replaces the HTTP call.
+- Jobs: new status `WAITING_KAGGLE`, columns `remote_request` and
+  `remote_response`; the worker parks a job on `WaitingForRemote`.
+  Waiting jobs survive restarts, count in `ProjectSummary.waiting`, and
+  "cancel queued" cancels them too.
+- API: `extraction_runner` on ProcessRequest and CompareRequest;
+  `GET /api/projects/{id}/kaggle/batch` (one JSON file),
+  `POST /api/projects/{id}/kaggle/results` (checks project, waiting job and
+  request SHA-256; failed or unfinished answers leave the paper waiting).
+  Imported papers run again locally with the answer and are verified as
+  usual; `trace.extraction_runner` records the runner, request SHA-256,
+  Ollama version, GPU and model seconds. `/api/papers/process` refuses the
+  Kaggle runner (422).
+- `deploy/kaggle/run_batch.py` (stdlib only) and the generated notebook
+  `deploy/kaggle/ollama_batch.ipynb` (`python -m deploy.kaggle.build_notebook`):
+  installs Ollama 0.40.22, sends each saved request unchanged, rewrites the
+  results file after every paper, skips answered papers when run again,
+  warns if the model runs on the CPU.
+- Frontend: "Run Qwen on" in Search and compare; in the Progress tab, a
+  waiting-for-Kaggle count, the three steps, batch download and results
+  import. Guide: docs/KAGGLE.md.
+
+Validation:
+- tests/test_kaggle_offload.py (6, fixtures and a fake Ollama HTTP server):
+  wait, batch, import, verified result and runner trace; rejected answers
+  leave the paper waiting; restart; replay only for the identical request;
+  runner sends requests unchanged and resumes; notebook matches the runner.
+  Full suite 271 passed. Frontend lint clean, typecheck and build OK;
+  OpenAPI and types regenerated.
+- Real end to end on this computer (scratch backend on port 8010 with its own
+  data; local Ollama standing in for Kaggle's GPU): arXiv survey
+  "Evaluation of Retrieval-Augmented Generation: A Survey", hybrid_v2.
+  The paper reached WAITING_KAGGLE. The runner answered in 630.4 s on the CPU
+  and printed the CPU warning as designed. Import accepted it. The rebuilt
+  request matched (d796f8b4...), extraction took 0 s, the result was PARTIAL
+  with 4 of 11 fields verified (objective, datasets, future_scope, features).
+  The second pass took about 2 min (indexing 120.5 s); the first pass took
+  about 90 min from queued to waiting, cause not found in the logs.
+- **Not yet run on Kaggle itself**: the notebook's install and GPU cells are
+  untested until the user runs them.
+
+Next: the user runs the notebook on Kaggle with a real batch; restart the
+local backend and rebuild Docker to get the feature.
+
+### Delete a project; project list counts papers, not jobs - 2026-12-21
+
+`DELETE /api/projects/{id}`: one SQLite transaction deletes the project's jobs
+(results and history included) and saved searches, refused with 409 while a
+job is RUNNING (queued jobs are deleted, so the worker never runs them); then
+`ChromaIndex.drop()` deletes the project's collection (`index_deleted` reports
+whether that worked). 404 for an unknown project. CORS allows DELETE.
+`ProjectSummary.papers` counts distinct paper IDs (json_extract), since `jobs`
+also counts retries, cancellations and re-asks (my-review showed "59 papers"
+for 20). Frontend: "Delete" next to the project select, with a confirmation
+naming the paper count and that it cannot be undone; disabled while a paper
+is running; then another project is selected.
+
+Validation: tests/test_delete_project.py (two projects: delete one, counts,
+its review 404, its index empty, the other project and index untouched,
+second delete 404; running paper -> 409 and nothing deleted, then delete
+works). Full suite 265 passed twice. Frontend build and lint clean; OpenAPI
+and types regenerated. No project of the user's was deleted.
+
+### Keep finished fields when Qwen's answer is cut off (opt-in) - 2026-12-21
+
+Seen in Docker: arXiv 2603.01759 (my-review) failed EXTRACTION_FAILED /
+ValueError after indexing. Ollama's log shows the /api/chat call took
+17m20s with 7,221 tokens in the slot, i.e. the bounded profile's 2,048-token
+output cap was reached and the cut-off JSON could not be parsed (inferred:
+the raw output was not saved).
+
+Change (baseline unchanged):
+- `pipeline.extraction.clients.complete_fields(text)`: keeps the top-level
+  field arrays closed before the cut (string- and escape-aware), drops the
+  field being written and all later ones, raises if none finished.
+- `OllamaClient(keep_complete_fields=False)`: default still raises
+  "incomplete model output" on done_reason=length. When enabled, a cut-off
+  answer returns the finished fields with `output_cut_off` and
+  `finished_fields` on the response (recorded in trace.model).
+- `ProcessRequest.cut_off_output`: `fail` (default) or `keep_complete_fields`
+  (quotation only). Search and compare queues keep_complete_fields; Retry and
+  Re-queue give comparison_v1 papers queued earlier the same setting.
+- Fields the model never reached get abstain_reason `model_output_cut_off`
+  ("Qwen's answer hit its length limit before this field"), saved as
+  `verification_input.unfinished_fields` so Re-verify keeps the reason; Ask
+  Qwen again can fill them.
+
+Validation: tests/test_cut_off_output.py (parser incl. brackets/quotes in
+strings and code fences; baseline client still raises; opt-in client keeps
+fields; pipeline marks unreached fields and Re-verify keeps them; request
+validation; retry upgrades an older compare request) plus retry assertions
+in test_jobs and the compare test. Full suite 263 passed twice; frontend
+build and lint clean; OpenAPI and types regenerated. Not yet run on the real
+cut-off paper.
+
+### Retry no longer re-queues cancelled papers; search survives tab switches - 2026-12-21
+
+Seen in the Docker app: a running Search and compare vanished from the page
+when switching tabs (the panel unmounted; the request still finished and
+queued the papers), so the user searched three times (30 papers). Then
+Cancel queued / Retry failed / Cancel queued / Retry failed / Cancel queued in
+my-review turned 20 papers into 58 jobs, because Retry treated
+`cancelled_by_user` as a failure.
+
+Changes:
+- `56947f0`: ComparePanel stays mounted (hidden) across tabs; other tabs show
+  "Still finding base papers for ..." while a search runs; a result shows only
+  for the project it was made for.
+- `POST /api/projects/{id}/retry-failed` skips cancelled papers;
+  `?cancelled=true` re-queues only those. Progress shows "cancelled"
+  separately (chip, count, row) with "Retry N failed" and "Re-queue N
+  cancelled".
+- Test fix: test_retry_failed_requeues_the_newest_failed_job_per_paper
+  asserted the re-queued job was still QUEUED, but retrying wakes the worker;
+  under CPU load (Docker running Qwen) it failed 6 of 15 runs. It now asserts
+  the new job instead of its momentary status; 15 of 15 passed.
+
+Validation: new test (failed retried, cancelled untouched by Retry, re-queued
+only on request). Full suite 258 passed twice. Frontend build and lint clean;
+OpenAPI and types regenerated. At the user's request the 10 queued sfsf papers
+were cancelled through the Docker API (cancelled: 10). Not clicked in a browser.
+
+### Docker: backend + web app containers - 2026-12-21
+
+Branch `deploy/docker`, created from `feat/frontend-integration` at `4490718`
+(user-approved exception: the rule says deploy/* starts from
+rest-of-the-implementations, which lacks the frontend). Scope chosen by the
+user: backend and frontend in containers, Ollama on the host by default and
+optional as a compose profile.
+
+Files: `docker/backend.Dockerfile` (python:3.11-slim, CPU torch 2.8.0, runtime
+deps = base + retrieval + hybrid extras with requirements-tested.txt and the
+CI Transformers pins, `pip check`; copies api, pipeline, shared, src and
+configs (staging_config.yaml sets fallthrough_policy); non-root user; offline
+Hugging Face; healthcheck), `docker/frontend.Dockerfile` (node:22 build,
+nginx:1.27 serve), `docker/nginx.conf` (same-origin proxy of /api and /health,
+60 MB bodies, 600 s timeouts, SPA fallback), `compose.yaml` (web on
+RGPT_WEB_PORT default 8080; backend unpublished; `rgpt-data` volume; host HF
+cache mounted read-only; host.docker.internal for Ollama; `ollama` profile),
+`.dockerignore`, README "Docker" section.
+
+Validation (Docker Desktop 27.2, Compose v2.29 as docker-compose):
+- `docker-compose config --quiet` ok; `docker-compose build` ok: backend
+  image 2.45 GB, frontend 74 MB.
+- `docker-compose up -d`: backend healthy. Through nginx on :8080: page 200
+  with title ResearchGPT, SPA route 200, /health ok, /api/projects [] (fresh
+  volume), no CORS header for a foreign origin.
+- Inside the backend: host Ollama reachable at host.docker.internal:11434
+  (qwen2.5:7b listed); staging config present, fallthrough policy
+  table_value_guard; BGE-M3 loaded from the read-only mounted cache and
+  encoded a query (1024 dimensions, about 42 s).
+- Not run: a full paper extraction in the containers, the `ollama` profile,
+  and a Linux host.
+
+Next action: user tries http://localhost:8080; push and PR only with
+explicit approval.
+
+### Frontend CI job - 2026-12-21
+
+`.github/workflows/ci.yml` gains a `frontend` job (Node 22, npm cache on
+`frontend/package-lock.json`): `npm ci`, `npm run gen:api` plus
+`git diff --exit-code -- src/api/schema.d.ts`, `npm run lint`, `npm run build`.
+With the backend job (Prakash's pipeline suite on Python 3.11 and 3.13 plus
+the API /health check) this covers both builds. docs/TESTING.md updated.
+
+Validation: the workflow parses as YAML with jobs backend and frontend. The
+frontend steps were replayed locally (Node 22.14) in a clean copy of the
+committed `frontend/` from `git archive HEAD`: npm ci (0 vulnerabilities),
+gen:api with types unchanged, lint clean, build passed. Negative check:
+adding a value to the copy's openapi.json made the regenerated types differ
+(diff exit 1). The workflow itself has not run on GitHub (nothing pushed).
+
+Next action: Docker (item 2); push and PR only with explicit approval.
+
+### Phase branches merged locally; hybrid_v2 offered in Search and compare - 2026-12-21
+
+User approved merging locally (no push). Merged into
+`feat/frontend-integration`, one at a time, each followed by the full suite:
+- `97171b8` chore/repo-restructure (only conflict: PROGRESS entries, both
+  kept). 252 passed.
+- `26a1eb2` ci/github-actions (PROGRESS only; CI install already covers
+  python-docx and httpx). First run 1 failed / 251 passed, then 252 twice:
+  intermittent Windows PermissionError (WinError 5) when
+  research/scripts/six_paper.py renames manifest.json.tmp in
+  test_resume_rejects_conflicting_checkpoint_without_mutating_manifest;
+  test_six_paper.py alone 3/3 passed. Not caused by the merge; open item.
+- `505425d` feat/hybrid-retriever (service.py, README and PROGRESS
+  conflicts; its new script and evidence files placed under research/).
+  257 passed twice; OpenAPI and frontend types regenerated.
+feat/job-queue-db was already merged. `research/scripts/validate_real_paper.py`
+imports psutil, which the test venv lacks (pre-existing, not in CI's import
+check).
+
+hybrid_v2 in Search and compare: `CompareRequest.retrieval` accepts
+`hybrid_v2`; the retrieval select offers it (default unchanged, five_query).
+Test: compare with hybrid_v2 queues a run whose trace records hybrid_v2 and
+retrieval_exclusions. Retrieval-only check on the user's two indexed papers
+(copy of the Chroma index, real BGE-M3, no LLM), 2,500-word context:
+- Ragas: hybrid delivers 45 chunks, hybrid_v2 42; v2 excluded 23
+  (7 bibliography entries, 16 short fragments such as section headings).
+- eRAG: 29 vs 28 delivered, 1 table chunk in both; v2 excluded 56
+  (39 bibliography, 17 short).
+- v2 still delivered some reference-list pieces split mid-entry ("tus, Fabio
+  Petroni, ...", "Nie, and Ji-Rong Wen. 2023. ..."), so its bibliography
+  filter is partial on these PDFs. No extraction-quality comparison was run.
+
+Next action: frontend CI job; then Docker; push/PR only with approval.
+
+### Withheld reasons in cells, and Ask Qwen again per column - 2026-12-21
+
+User choice: A (say why a cell is empty) and D (ask the model again for one
+field). Not chosen: showing unverified text (B) or manual entry (C).
+
+A: `Review.reason_labels` (from `pipeline.reask.REASON_TEXT`) maps each
+abstain_reason to words; an empty cell reads "no verified evidence: <reason>"
+and the drawer shows the same words.
+
+D: `POST /api/projects/{id}/reask {paper_id, fields}` queues a job
+(`ProcessRequest.reask`) that `EvidencePipeline.reask` runs on the paper's
+newest finished result at run time:
+- reuses the indexed chunks (digest must equal the trace's
+  chunk_corpus_sha256), no download or parsing;
+- BM25 + dense RRF over per-field queries, 8 passages, 1,200 words;
+- a single-field prompt (only the requested keys, exact-copy and one-passage
+  rules, tuple rule only for numeric fields) plus feedback: why the earlier
+  answer was rejected and, for a quote not found word for word, the closest
+  delivered sentence (>= 60% word overlap, hyphens joined);
+- same verifier and rule set as the paper's run; a field is replaced only if
+  its new answer verifies; a model error or malformed output keeps the
+  previous result (trace `reask.outcome`);
+- re-asked fields save their own candidates and delivered chunks
+  (`verification_input.field_inputs`); Re-verify uses them (`verify_saved`).
+Table: `current_records` shows the last finished result while a re-ask is
+queued, running or failed (cells "asking Qwen again..."), keeps the paper's
+position, and Retry failed / Re-verify use the same rule. Refused: unknown
+paper 404, no finished result or already re-asking 409, unknown or verified
+field 422. Frontend: "Ask Qwen again: <fields>" in the evidence drawer, last
+outcome shown, polling while a re-ask runs, drawer follows the newest result.
+
+Validation:
+- Tests (test doubles: fixture paper, tiny encoder, injected model):
+  tests/test_reask.py, 7 tests (verified replace + history + reverify with
+  field_inputs + refusal; unverified and model error keep result; table keeps
+  result while running + 404/422/409; current_records; prompt; closest
+  sentence). Full suite 250 passed. Frontend build and lint clean.
+- Live, real Qwen 2.5 7B on CPU, on a copy of the user's data (DB and Chroma):
+  - Ragas features, first prompt (earlier quote echoed): 73 s, same altered
+    quote, still_unverified. After adding the closest-sentence hint: 54 s,
+    verified ("The Ragas frame-\nwork provides an integration...").
+  - eRAG results+metrics+key_findings: 388 s; metrics verified ("Kendall's tau
+    correlation"); results still incomplete_scientific_tuple (range claim);
+    key_findings value_not_in_source_quote. Earlier values kept.
+- Not clicked in a browser.
+
+Next action: user restarts the backend, refreshes, opens an empty cell and
+clicks "Ask Qwen again".
+
+### Display: join line-break hyphens for reading - 2026-12-20
+
+Live check after restart: Re-verify on "dsdsd" gave verified cells 15 -> 18,
+matching the offline replay. Remaining empty cells reviewed: Ragas features
+(quote edited by the model) and eRAG results/key_findings (legacy attribution
+treats "[20]" ending the previous sentence as hugging the claim, a false
+CITED_PAPER; the claim is also a numeric range with no scientific tuple, so it
+would still be withheld). Left unchanged: the attribution rule is part of the
+validated legacy gate.
+
+Change (frontend only): `frontend/src/readable.ts` shows a word split by a
+hyphen at a line break joined ("base-\nlines" -> "baselines") in table cells
+and the evidence drawer; the hyphen is kept when the hyphenated form appears
+elsewhere in the text or the first part is a common compound prefix
+("self-attention"). Stored quotes, offsets and verification are unchanged.
+
+Validation: 10 hand cases (joins, compounds, end-to-end, digits untouched) and
+all 14 split words in the user's 18 verified cells checked with Node 22 type
+stripping (scratch scripts, no test runner in the frontend). Build and lint
+clean. Not viewed in a browser.
+
+Next action: user refreshes the browser.
+
+### Quote relocation (quote_relocation_v1) - 2026-12-20
+
+Finding: a second Qwen run of the Ragas paper (job 1252a7f3, about 18 min)
+returned byte-identical candidates and delivered chunks, so the same 7 of 11
+cells. Of its 4 rejections: problem_statement and datasets quote the paper
+word for word but cite the wrong delivered chunk; metrics quotes word for word
+across the boundary of delivered chunks 82#0/83#0 (offsets 19646-19688-20137);
+features drops "The ... framework" from the source sentence (a real edit,
+correctly rejected).
+
+Change (opt-in, baseline unchanged): rule set `quote_relocation_v1` =
+linebreak_hyphen_refs_v1 plus `_relocate`: when the quote is missing from the
+cited chunk, accept it only if exactly one other delivered chunk of the paper
+holds it, or it runs across two consecutive delivered chunks (nothing indexed
+between them, at most 2 chars apart). Delivered chunks are used only if text
+and offsets equal the indexed source. References point to where the text is
+(two references for a spanning quote) and the cell records `quote_location`
+(kind, cited chunk, chunk ids). Several matches -> ambiguous_quote. Search and
+compare and Re-verify use it.
+
+Validation:
+- Offline replay on a copy of the user's data (DB and Chroma index; real saved
+  Qwen answers, indexed text digests matched): Ragas 7 -> 10
+  (problem_statement and datasets relocated, metrics spans 82#0+83#0);
+  features still rejected; eRAG 8 -> 8; no previously verified cell changed.
+- `scripts.evaluate` vs committed baseline: only latency and memory differ.
+- Tests: 2 new (relocated, not-delivered, twice -> ambiguous, altered chunk
+  untrusted; spanning, one half not delivered, non-adjacent, edited quote).
+  Full suite 244 passed. Frontend build and lint clean; types regenerated.
+
+Next action: user restarts the backend and clicks "Re-verify quotes".
+
+### Reference numbers are not measurements (linebreak_hyphen_refs_v1) - 2026-12-20
+
+Finding (user screenshot, Ragas paper, Results): a verified quote "The results
+in Table 1 show that our proposed metrics are much closer aligned with the
+human judgements..." was withheld as `incomplete_scientific_tuple`. Its only
+digit is the "1" of "Table 1", so the verifier treated it as a measurement and
+required a subject/dataset/metric/value tuple.
+
+Change (opt-in, baseline unchanged): new rule set `linebreak_hyphen_refs_v1`
+= hyphen-aware quotes plus `strip_reference_numbers`, which blanks paper-part
+references (Table 1, Fig. 3b, Figure 2(a), Section 4.2.1, Eq. (5), Appendix
+A.1, section sign 3.2; plurals may list several, e.g. "Tables 1, 2 & 3") before
+deciding whether a results/metrics/key_findings claim is quantitative and
+before the extra-measurement anchor check. Real numbers still need a complete
+tuple bound to one table cell. "sec."/"tab." are not treated as references
+(units). Search and compare queues it; Re-verify defaults to it; strict_v1 and
+linebreak_hyphen_v1 behave exactly as before.
+
+Validation:
+- `scripts.evaluate` (strict default) vs committed
+  `docs/evidence/fixture_evaluation.json`: every metric and input identical;
+  only latency_ms and python_peak_allocated_bytes differ.
+- New tests: 8 reference/non-reference strings (including "Table 2 and 0.82
+  F1" keeping 0.82, "12 sec. 4x" keeping both); the Table 1 quote is withheld
+  under strict_v1 and linebreak_hyphen_v1 and returned under the new rule; a
+  claim with a real value gets the same verdict as before. Full suite 242
+  passed. Frontend build and lint clean; OpenAPI types regenerated.
+- On the user's live project "dsdsd" (two real CPU Qwen runs with saved
+  answers), the user clicked Re-verify after restarting the backend: verified
+  cells 13 -> 15 (Ragas 5 -> 7, eRAG 8 -> 8), matching an offline replay on a
+  copy of the data. Remaining empty cells: eRAG attributed_to_cited_work x2,
+  table_value_unbound x1; Ragas quote_not_in_delivered_chunk x4 (model
+  quoted text outside the delivered chunk).
+
+Next action: review extraction quality on more real papers; then the
+remaining plan items (hybrid_v2 option, frontend CI, Docker).
+
+### Hyphen-aware quote matching (linebreak_hyphen_v1) and Re-verify - 2026-12-20
+
+Diagnosis on the user's two real CPU papers (project "dsdsd", comparison_v1,
+bounded, hybrid; read-only DB plus a copy of the Chroma index): 8 of 22 cells
+verified. 11 rejections were `quote_not_in_delivered_chunk`; the quotes are
+real paper sentences (84-96% word overlap) broken by PDF line-break hyphens
+("chal-\nlenges", "expen-\nsive", "sen-\ntences"). The strict matcher only
+joins a split word that also appears unbroken in the same chunk, which
+single-use words do not.
+
+Change (opt-in, baseline unchanged):
+- `resolve_quote(..., linebreak_hyphens="either")`: a hyphen at a line break
+  between letters matches the quote joined or hyphenated; digits, detached
+  minus signs, no-line-break hyphens and every other character stay exact;
+  matches still map to the untouched source text, ambiguity still rejects.
+- `verify_candidate(..., quote_matching="strict_v1" | "linebreak_hyphen_v1")`,
+  `EvidencePipeline(quote_matching=...)` (quotation mode only),
+  `ProcessRequest.quote_matching` (default strict_v1). Search and compare
+  queues `linebreak_hyphen_v1`. The trace records `quote_matching`.
+- New quotation-mode traces save `verification_input` (the model's candidates
+  and the delivered chunks) and `chunk_corpus_sha256`.
+- `POST /api/projects/{id}/reverify`: re-runs verification on saved answers
+  with no model call; the indexed chunks must match the saved digest. Each
+  re-verified paper becomes a new finished job (`reverified_from`), so the old
+  result stays as history and the review shows the newest. Results without
+  saved answers report `needs_rerun`; `rerun_legacy: true` queues a new model
+  run. Frontend: "Re-verify quotes" on the comparison table, plus "Re-run N
+  older paper(s)" when needed.
+
+Validation:
+- Strict rule: `scripts.evaluate` fixture evaluation against
+  `tests/fixtures/annotations.json`: inputs (annotation, document, corpus
+  hashes) and all arm metrics equal the committed
+  `docs/evidence/fixture_evaluation.json`. The hyphen-aware rule gives the
+  same metrics; that fixture is JATS XML without line-break hyphens, so this
+  shows no disturbance, not a benefit.
+- The sprint quote replay (`docs/evidence/sprint_quote_replay.json`) could not
+  be rerun: its run outputs and source PDF are not on this machine.
+- Real-paper replay through `verify_candidate`: all 8 stored-verified cells
+  identical under both rules (exact replay); hyphen-aware 15 vs strict 9. The
+  rejected cells are a diagnostic replay: their quote and cited chunk were not
+  stored, so the stored value was used as the quote and the chunk was inferred.
+  Two Ragas numeric claims now stop at `incomplete_scientific_tuple` (tuple
+  unknown in the replay). attributed_to_cited_work and table_value_unbound
+  rejections are unchanged.
+- Tests: new `tests/test_quote_matching.py` (9 tests: joined, compound,
+  strict default, digits, minus, ambiguity, verifier source text, pipeline
+  validation, re-verify job/history/unchanged, changed index refused, legacy
+  rerun); compare test asserts linebreak_hyphen_v1. Full suite 233 passed twice
+  (~23 s). Frontend build and lint clean.
+- End to end on a copy of the user's data (isolated backend on port 8010 and
+  `vite preview` on 4180, both stopped afterwards): `reverify` returned
+  `needs_rerun: 2`, as expected for papers extracted before answers were saved.
+  The button was not clicked in a browser (the user declined opening Chrome).
+
+Next action: the user restarts the backend and frontend, clicks "Re-verify
+quotes" then "Re-run 2 older paper(s)" (about 15 min each, laptop awake), and
+reviews the filled cells.
+
+### First CPU extraction completed; retry failed papers - 2026-12-20
+
+The user's 2-paper run (project "dsdsd", hybrid retrieval, bounded profile,
+CPU only), read back from the API and the job DB (opened read-only):
+- Paper 1 "Evaluating Retrieval Quality in Retrieval-Augmented Generation":
+  PARTIAL. Acquisition 2.7 s, parsing 1.9 s, BGE indexing 60.6 s, retrieval
+  1.2 s, Qwen extraction 892.5 s (4,765 prompt / 1,974 completion tokens,
+  finish_reason stop), verification 0.2 s. This is the first live extraction
+  on this machine; the 1800 s timeout was enough.
+- Paper 2 "Ragas": extraction began 18:36 UTC and the job finished at 06:31
+  UTC the next day with `ReadTimeout`. A 12-hour gap with a 30-minute timeout
+  points to the computer sleeping during the model call (inferred, not
+  confirmed).
+Extraction quality of paper 1 has not been reviewed yet.
+
+New: `POST /api/projects/{project_id}/retry-failed` queues again every paper
+whose newest job failed, with the same request; earlier jobs stay as history.
+Papers that came from an upload are skipped (`skipped_uploads`; documents are
+dropped after a job). The Progress tab shows "Retry N failed".
+
+Commands: `tests/test_jobs.py` 14 passed (1 new test: newest-failed-only,
+same settings, uploads skipped, history kept); full suite 223 passed in
+29.7 s. `openapi.json` and `schema.d.ts` regenerated; frontend build and lint
+clean. The button has not been checked in a browser.
+
+### Cancel queued papers - 2026-12-19
+
+`POST /api/projects/{project_id}/cancel-queued` marks that project's QUEUED
+jobs FAILED with `cancelled_by_user` and drops their stored documents
+(`JobStore.cancel_queued`, one UPDATE, so a job the worker claims at the same
+moment is already RUNNING and unaffected). The RUNNING job is left to finish:
+its model call cannot be stopped cleanly. The Progress tab shows "Cancel N
+queued" while papers wait, asks for a second click, then refreshes; cancelled
+rows read "cancelled". Rerunning a topic re-queues the papers, and the newest
+job per paper is shown.
+
+Commands (clean venv, offline env vars): `tests/test_jobs.py` 13 passed, with
+2 new tests (store: only that project's queued jobs, running and other
+projects untouched, worker skips cancelled; endpoint). Full suite 222 passed
+twice (147 s and 394 s while the user's backend was busy on the same CPU; a
+third run hit my 280 s command limit and was rerun, not counted).
+`openapi.json` and `schema.d.ts` regenerated; frontend build and lint clean.
+The button has not been checked in a browser.
+
+### CPU extraction timed out: RGPT_LLM_TIMEOUT - 2026-12-19
+
+Checked the user's live 10-paper run (topic "various methods of LoRA
+finetuning", CPU only) at 16:24 UTC: 4 failed, 1 running, 5 queued. The one
+failed result read back in full had fetched and validated the full text
+(33-page PDF, acquisition 6.3 s, parsing 1.1 s, BGE indexing 107 s, retrieval
+1.0 s), then failed at extraction with `ReadTimeout`. The bounded profile's
+client timeout is 180 s (120 s otherwise), set from GPU timings; Qwen 7B on
+CPU takes longer. After a client timeout Ollama keeps generating, which also
+delays the next paper. Three other failures could not be read back (the busy
+backend did not answer within 10 s); they are probably the same cause, not
+confirmed.
+
+Fix: `api.main.llm_timeout()` reads `RGPT_LLM_TIMEOUT` (seconds, default
+1800, must be positive) and passes it to the local client. Extraction output
+is unchanged. README lists the setting. New unit test; `tests/test_jobs.py`
+11 passed; full suite 220 passed (74 s, backend busy on the same CPU).
+
+Next action: the user stops the current run (remaining papers will time out
+the same way), restarts the backend, and reruns with 2-3 papers.
+
+### Step label for running papers - 2026-12-19
+
+A running paper now shows which pipeline step it is on, e.g. "Step 6 of 7 ·
+Extracting with Qwen (slowest step) · 4 min", in the Progress tab and under
+the paper's title in the comparison table. Motivation: the user's first real
+10-paper CPU run showed only "running" for minutes with no sign of progress.
+
+- `EvidencePipeline.on_stage` (optional, default None) is called at each of
+  `PIPELINE_STEPS` (acquisition, parsing, indexing, retrieval, context,
+  extraction, verification). Reporter errors are swallowed; extraction
+  behaviour is unchanged.
+- The jobs table gains `stage` and `stage_at`. Existing databases get the
+  columns on open (`ALTER TABLE ADD COLUMN`); claiming a job sets `starting`;
+  `set_stage` only updates RUNNING jobs; the last step is kept afterwards.
+  `Job` adds `started_at`, `stage` and `stage_at`; review rows add
+  `job_stage`, `job_started_at` and `job_stage_at`. Markdown and Word status
+  shows "running (<step>)".
+- The worker exposes the current job id per thread (`current_job_id`) so the
+  job runner can report steps without changing the `JobWorker.run` signature.
+
+Written while the user's own 10-paper run was in progress. Their backend runs
+without `--reload`, so it keeps the old code until it is restarted. Restarting
+it marks a RUNNING job interrupted (existing recovery rule), so the user waits
+for the run to finish first.
+
+Commands (clean venv, offline env vars): `tests/test_jobs.py` 10 passed, with
+3 new tests (steps recorded through a real fixture job, steps in order and a
+failing reporter ignored, old-schema migration); full suite 3 runs, 219
+passed each (~70 s while the user's backend was busy on the same CPU).
+`openapi.json` and `schema.d.ts` regenerated; frontend build and lint clean.
+The label has not been seen on a live run yet.
+
+Next action: after the user's run finishes, restart the backend and
+`npm run dev`, and check the label on the next compare.
+
+### OpenAlex search and the arXiv-then-OpenAlex default - 2026-12-19
+
+New compare sources: `auto` (the default), `arxiv`, `openalex`,
+`semantic_scholar`. `auto` runs arXiv's strict AND query (no OR widening);
+when it finds fewer than half the candidate pool, OpenAlex's relevance search
+tops it up, and when arXiv fails OpenAlex is used alone. `parse_openalex_works`
+rebuilds abstracts from the inverted index and keeps DOI, citation count,
+venue, open-access PDF and any arXiv id; a paper with an arXiv id keeps
+`arxiv:<id>` as its identity so both sources agree. `merge_records` drops the
+same paper seen under an arXiv id, DOI or normalised title (preprint vs
+published copy). Each selected paper records its own `source` and the
+requested `search` mode. `describe_discovery_error` now names the failing
+service, and an OpenAlex 429 points to `OPENALEX_API_KEY` (optional, read from
+the environment; never sent anywhere else).
+
+OpenAlex observation: keyless requests share a small daily budget per IP (its
+response said about $0.001 per search). The response also invited AI agents to
+request a key by posting the user's email address; this was not done.
+
+Live check (real network, BGE-M3 on CPU, no LLM), "Variations in Finetuning
+Metrics", 10 papers, auto: 78.4 s; pool 50 (arXiv strict was thin, OpenAlex
+topped up); picked 1 arXiv + 9 OpenAlex, all full text likely, citation counts
+present for the OpenAlex ones. The off-topic paper from the earlier OR
+widening no longer appears. OpenAlex alone for "causes of the First World War"
+(2000-2026): 25 records in 3.1 s, 7 with an open PDF. Extraction not run.
+
+Commands (clean venv, offline env vars): targeted tests 14 passed; full suite
+3 runs, 216 passed each (~33 s). `openapi.json` and `schema.d.ts`
+regenerated; frontend build and lint clean.
+
+Follow-up: at the user's request the frontend's "Search in" selector was
+removed, so the UI always uses `auto`. The API keeps the optional `source`
+field (default `auto`) for testing; the frontend build and lint are clean.
+
+Next action: the user restarts the backend and `npm run dev` and runs Search
+and compare with 2-3 papers once `qwen2.5:7b` is pulled.
+
+### arXiv as the default compare source; flaky job-queue test fixed - 2026-12-19
+
+Compare now searches arXiv by default (`CompareRequest.source`, `"arxiv"` or
+`"semantic_scholar"`; a "Search in" selector in the frontend). `fetch_arxiv`
+queries `export.arxiv.org` with every significant term ANDed plus a
+`submittedDate` range, widens to OR when fewer than half the pool comes back,
+and keeps the 3-second spacing arXiv asks for. `parse_arxiv_feed` maps Atom
+entries to the Semantic Scholar record shape (`arxiv:<id>` without version,
+DOI when given, venue from `journal_ref` or the primary category, PDF URL), so
+ranking, shortlist and selection provenance are unchanged. Trade-off: arXiv
+gives preprints only and no citation counts.
+
+Live check (real network, real BGE-M3 on CPU, no LLM), "Variations in
+Finetuning Metrics", 2015-2026: 50 records fetched in 5.7 s, ranking 95.5 s
+including model load. The top 10 were mostly on topic; one ("Metric Facility
+Assignment...") came from the widened OR query and is off topic. Extraction
+was not run.
+
+Flaky test: `test_uploaded_document_is_stored_once_and_dropped_when_finished`
+failed in about 1 of 3 full-suite runs (`assert None == b'<article/>'`). Its
+`<article/>` payload fails document validation before the blocking factory is
+reached, so the job could finish before the stored row was read. The test
+now blocks at `from_bytes` instead; production code is unchanged.
+
+Commands (clean venv, offline env vars, `-p no:cacheprovider`):
+`pytest tests/test_jobs.py` 10 runs, 7 passed each; full suite 3 runs,
+212 passed each (~23 s). Frontend `npm run build` and `npm run lint` clean;
+`openapi.json` and `schema.d.ts` regenerated.
+
+Next action: the user restarts the backend and `npm run dev`, pulls
+`qwen2.5:7b`, and runs Search and compare on arXiv with 2-3 papers to check
+extraction quality end to end.
+
+### First live compare attempt: Semantic Scholar unreachable, then rate-limited - 2026-12-19
+
+The user's first real "Search and compare" ("Variations in Finetuning Metrics",
+10 papers) showed only "request failed". Reproducing with `BasePaperFinder`
+outside the API showed two causes. First, a transient DNS failure for
+`api.semanticscholar.org`; arXiv and Google were reachable minutes later.
+Then a persistent anonymous rate limit: 6 retries over 71.8 s, all HTTP 429,
+with no `S2_API_KEY` set. The backend returned 502 with an object `detail`
+that the frontend did not display.
+
+Fix: `describe_discovery_error` maps network failures, rate limiting, HTTP
+errors and a missing embedding model to `stage`, `code` and a plain
+`message`, for both compare and discover. The frontend shows `detail.message`.
+New unit test; full suite 210 passed in 84.06 s, slower than the earlier
+~22 s while the user's backend and Ollama were running. Frontend build and
+lint are clean. No live search succeeded, so BGE-M3 ranking on real
+abstracts and live extraction remain unverified.
+
+Next action, pending the user: a free Semantic Scholar API key in
+`S2_API_KEY`, or a keyless discovery fallback such as OpenAlex.
+
+### Topic comparison: base-paper search, comparison_v1 fields and the 9-column table - 2026-12-19
+
+Branch `feat/frontend-integration`. The user specified the product flow:
+search a topic, retrieve relevant base papers, and compare them in a table.
+The table has these columns (from their handwritten list): journal details
+(DOI, year, citation), problem statement, objective, research gap, methodology
+(algorithm, techniques), features (focused), results and discussion
+(performance metrics and values), limitations and future scope. Decisions:
+"features" means the paper's focus and contributions, as a new opt-in field;
+base papers are relevance-ranked with open full text preferred; search starts
+processing in one click; datasets fold into methodology, and metrics plus key
+findings fold into results.
+
+- Field sets: `pipeline/extraction/prompt.py` gains `FIELD_SETS` and
+  `system_prompt()`. `baseline` returns the unchanged `SYSTEM` object and the
+  original 10 fields. `comparison_v1` adds `features`, with one added key and
+  one instruction line. `extraction_schema` takes `fields`, and
+  `OllamaClient.fields` is set by `EvidencePipeline(field_set=...)`.
+  `comparison_v1` requires quotation extraction. The pipeline trace now
+  records `field_set` (a new key in baseline traces as well). Kaggle packages
+  and replay remain baseline-only. `comparison_v1` has not been evaluated
+  against the baseline, and no live Qwen run has used it.
+- Base papers: `api/discovery.py` `BasePaperFinder`
+  (`bge_m3_abstract_shortlist_full_text_first_v1`). It fetches a Semantic
+  Scholar pool of max(25, 5 x limit), at most 100, and drops entries without
+  an abstract or with duplicate IDs. It ranks by pinned BGE-M3 topic-abstract
+  cosine with a dedicated encoder released afterwards, shortlists the 2 x
+  limit most relevant, and puts likely full text first (OA PDF, arXiv or
+  PMC). Each paper records a `selection` provenance. The shortlist step was
+  added after the first test showed that a strict full-text-first rule let a
+  zero-relevance open paper outrank a relevant closed one.
+- API: `POST /api/projects/{id}/compare` (default `bounded` generation profile)
+  queues `comparison_v1` jobs and records the search in the new
+  `project_searches` table. The review now returns `topic`, `columns`, and
+  per paper `doi`, `citation_count`, `citation`, `relevance_score`,
+  `field_set` and per-column `cell_states`. Word output is landscape, with the
+  comparison table first; Markdown has the same structure.
+- Frontend: a one-click "Search and compare" panel lists the picked papers
+  with relevance and full-text likelihood, the 9-column table has a journal
+  details cell, and the evidence panel groups by underlying field. The page
+  width is now 1760 px.
+
+Verification:
+- pytest: `tests/test_comparison_profile.py` has 3 unit tests (baseline prompt
+  identity, comparison schema and prompt, client field propagation, rejected
+  combinations, finder ranking, shortlist, dedupe and encoder release with a
+  fake fetch and a fake encoder). `tests/test_review.py` has 2 unit and 2
+  integration tests (the compare endpoint with a fake finder through to the
+  review and both downloads with real parsing, Chroma and the evidence gate
+  plus fixture encoder and LLM doubles, and a 502 on discovery failure). Full
+  suite: 209 passed in 26.57 s. No `data/` directory was created.
+- Frontend: `npm run build` and `npm run lint` are clean.
+- UI: a scratch demo backend (not committed) used the fixture finder,
+  pipeline, encoder and LLM doubles. A compare call queued two papers: one
+  PARTIAL with a verified Results cell, and one expected acquisition failure.
+  Headless Chrome screenshots of the production build (`vite preview`) show
+  the 9 columns, the journal details and "not extracted" for the failed
+  paper. The user's own `npm run dev` was already on port 5173 and was left
+  running. It served a stale module from mid-edit (a "does not provide an
+  export named 'ReviewTable'" error), so the check used the production build
+  instead. Restarting the dev server clears this.
+- Not exercised: live Semantic Scholar search, BGE-M3 ranking on real
+  abstracts, real Qwen extraction with `comparison_v1`, and clicking the
+  evidence drawer.
+
+Next action: run one real topic end to end with Ollama on the user's machine
+and review the features column quality. Then add `hybrid_v2` to the
+retrieval options after merging `feat/hybrid-retriever`, add the frontend CI
+job after `ci/github-actions`, and then item 2, Docker.
+
+### Frontend features: projects, discovery, batch progress, review table and review download - 2026-12-19
+
+Branch `feat/frontend-integration`. The user defined "features" as frontend
+work: a tabular literature review, a paper limit, a retrieval-strategy choice,
+downloading a review document, plus batch progress, projects and an evidence
+viewer. They chose topic search for adding papers, a review document for the
+"template" download, and merging the job queue into this branch.
+
+- Merge `e7f5865`: `feat/job-queue-db` merged locally (not pushed).
+  `create_app` keeps `job_db`/`max_active_jobs` and `cors_origins`, and every
+  PROGRESS entry is kept. `api.openapi_export` now uses a throwaway job
+  database, so exporting never creates `data/jobs.sqlite3`.
+- Backend: `JobStore.projects()` and `project_records()`. New
+  `api/review.py`, with `build_review` keeping the newest job per paper ID and
+  Markdown/Word renderers. New endpoints: `GET /api/projects`,
+  `GET /api/projects/{id}/review` and `.../review/download?format=docx|md`.
+  The document uses only stored results: verified verbatim quotations with
+  `[ref, page, section]`, a per-field "no verified evidence" list that covers
+  only papers whose extraction ran, and references. No model is called. New
+  core dependency `python-docx>=1.1,<2`, tested at 1.2.0 (pinned in
+  `requirements-tested.txt`). CORS also exposes `Content-Disposition`.
+- Frontend: a project switcher, three hash-linked tabs (`#find`,
+  `#progress`, `#review`), a polling hook, a review table with a sticky
+  paper column and an evidence drawer. Downloads are plain links.
+
+Verification:
+- pytest: `tests/test_review.py` has a unit test of synthetic records
+  (newest-job dedupe, verified-only values, failed paper excluded from the
+  evidence lists, Markdown escaping, Word content read back) and an
+  integration test. The integration test uses real parsing, Chroma and the
+  evidence gate with the TinyEncoder and QuotedFixtureLLM doubles, through
+  the projects, review and both download endpoints. Full suite after the last
+  change: 204 passed in 21.34 s (the earlier 202, plus 2).
+- Frontend: `npm run build` and `npm run lint` are clean.
+- UI: a local demo backend from the scratch folder, not committed, ran the
+  same fixture doubles. Two jobs were seeded: one PARTIAL and one expected
+  acquisition failure. Headless Chrome screenshots of `#find`, `#progress`
+  and `#review` were checked. They exposed two defects that were then fixed:
+  the Search button overlapped the dropdown, and the failed paper showed "no
+  verified evidence" in every cell and in the documents. It is now "not
+  extracted" and appears only in the paper list. Downloaded Word and Markdown
+  were read back. The Chrome extension was not connected, so the evidence
+  drawer was not clicked or seen.
+- Not exercised live: topic discovery against Semantic Scholar (network) and
+  real Qwen extraction.
+
+Next action: add `hybrid_v2` to `RETRIEVAL_OPTIONS` after
+`feat/hybrid-retriever` merges. Then add the frontend CI job after
+`ci/github-actions` merges, and possibly UI tests (for example Playwright)
+for the drawer and form flows. Then item 2, Docker.
+
+### Frontend starter app (React + TypeScript + Vite) - 2026-12-19
+
+Branch `feat/frontend-integration`. Scaffolded `frontend/` from the official
+`create-vite@9.4.1` `react-ts` template (React 19.3, Vite 8.4, TypeScript
+7.0), with the demo assets removed. The app checks API health, starts a job for
+an arXiv ID or DOI with an optional PDF and a retrieval choice, polls the job
+every 2 s until it is COMPLETE, PARTIAL or FAILED, and lists each field's
+value, status and evidence quote. API calls go through `openapi-fetch` and
+types generated from the backend contract.
+
+Contract: `python -m api.openapi_export frontend/openapi.json` writes the
+FastAPI schema with sorted keys. `tests/test_openapi_contract.py` fails while
+the committed file is stale. `npm run gen:api` generates
+`src/api/schema.d.ts` with `--default-non-nullable false`, so request fields
+that have server defaults stay optional. `openapi-typescript@7.13.0` runs via
+pinned `npx` because it peers on TypeScript 5. Development uses the Vite proxy
+(`/api` and `/health` to `VITE_BACKEND_URL`, default `127.0.0.1:8000`);
+`VITE_API_BASE_URL` serves a separately hosted build.
+
+Verification:
+- `npm install`: 0 vulnerabilities. `npm run build`: tsc passed and vite built
+  a 229.6 kB JS bundle (72.1 kB gzip). `npm run lint` (oxlint): clean.
+- Live check with real uvicorn and the Vite dev server: health through the
+  proxy returned ok and the page title is served. A POST without an identifier
+  got FastAPI's 422 detail back through the proxy, and an unknown job got 404.
+  A direct CORS preflight from `http://localhost:5173` returned 200 with that
+  origin allowed. Every source module compiled in dev (HTTP 200).
+- No real job was submitted, because that would start network acquisition and
+  the local LLM. No browser or UI interaction tests exist yet.
+- pytest: 195 passed in 30.59 s in the clean 3.11.6 venv with the offline
+  variables. The first run of the suite stalled for over 5 minutes while a
+  leftover Vite process was still running; I stopped both, and the verbose
+  rerun passed. The cause was not identified.
+- Vite binds `localhost`, which resolved to IPv6 here, so probes need
+  `localhost:5173`, not `127.0.0.1:5173`.
+
+Merge notes: after `feat/hybrid-retriever` and `feat/job-queue-db` merge,
+re-export `openapi.json`, rerun `gen:api` and add `hybrid_v2` to the
+retrieval select. The job queue's `GET /api/jobs` list can then back a job
+history view.
+
+Next action: add the frontend CI job (`npm ci`, `npm run build`, `npm run
+lint`, `gen:api` plus `git diff --exit-code`) once `ci/github-actions` is
+merged.
+
+### Frontend integration: CORS for the React + TypeScript + Vite frontend - 2026-12-19
+
+Branch `feat/frontend-integration`, created from `rest-of-the-implementations`
+at `915bf13`. The user chose React + TypeScript + Vite for the real frontend,
+which they are building. Prakash's `../researchgpt-pipeline/frontend` (plain
+HTML/JS) stays a demo. `create_app` now adds FastAPI's `CORSMiddleware`. By
+default it allows the Vite dev origins `http://localhost:5173` and
+`http://127.0.0.1:5173`. `RGPT_CORS_ORIGINS` takes a comma-separated list of
+exact origins; an empty string disables CORS and `*` is rejected.
+Credentials are off, methods are GET/POST and the only allowed header is
+`Content-Type`. `create_app(cors_origins=...)` overrides the setting in tests.
+README documents the variable and names `/openapi.json` as the type contract.
+
+Tests: `tests/test_cors.py` (4 unit tests, FastAPI TestClient, no network)
+covers preflight from an allowed origin, rejection of an unlisted origin,
+disabled CORS and env parsing. Full suite in the clean 3.11.6 venv with the
+offline variables: 194 passed in 23.57 s.
+
+Merge note: `feat/job-queue-db` also changes the `create_app` signature
+(`job_db`, `max_active_jobs`); keep both sets of keyword arguments.
+
+Next action: once the user's `frontend/` lands, add a CI job (`npm ci`, type
+check, `vite build`). Optionally scaffold a minimal app and generated API
+types if the user asks.
+### Opt-in hybrid_v2 retrieval - 2026-12-19
+
+Branch `feat/hybrid-retriever`. Added `HybridV2Retriever` (`retrieval:
+"hybrid_v2"`) in `pipeline/retrieval/retrievers.py`. It is selectable in the
+service, the API request schema and `scripts.validate_real_paper`. It runs the
+`hybrid_rrf_v1` RRF fusion over cleaned candidates. Before ranking it excludes
+bibliography entries and non-table fragments under four words. Then it adds
+each selected table seed's linked parts at the seed's position, in source
+order, and delivers in score order. The exclusions are traced as
+`retrieval_exclusions`; expanded parts carry `score: null` and
+`unscored_link`. RRF fusion moved into a shared `_fuse` helper, and `hybrid`
+output is unchanged. Running the committed `1c4a93a` code and the new code on
+the same index gave identical IDs, order, scores and fields on all three
+papers.
+
+Correction to the previous entry: inspection showed that only 4 of the 23
+"references"-labelled chunks hybrid delivered for `1706.03762v7` were
+bibliography entries. The other 19 were one-word attention-visualisation
+fragments from the appendix. For `2411.07396v1`, 8 of 18 were bibliography and
+the rest were real appendix content. The parser labels everything after the
+References heading as references, including appendix tables. So `hybrid_v2`
+does not filter by section alone. Inside a references label it excludes chunks
+with citation cues. Elsewhere it excludes chunks with four or more
+citation-density hits, which catches GINGER's two-column reference list that
+the parser filed under `method`. On these papers bibliography chunks scored
+9-20 hits and body chunks at most 1.
+
+Rerun from the run-01 embedding cache (8.1 s, CPU, no LLM, no new encoding):
+
+| Paper | Mode | Delivered | Table chunks delivered | Bibliography delivered | Short fragments delivered | Conclusion | Thirds |
+| --- | --- | ---: | ---: | ---: | ---: | --- | --- |
+| 1706.03762v7 | five_query | 70 | 6 | 0 | 14 | no label | 60/10/0 |
+| | table_aware_v1 | 81 | 24 | 0 | 12 | no label | 78/3/0 |
+| | hybrid | 50 | 2 | 4 | 26 | no label | 22/12/16 |
+| | hybrid_v2 | 71 | 25 | 0 | 0 | no label | 62/7/2 |
+| 2503.18174v1 | five_query | 62 | 4 | 0 | 25 | no label | 27/27/8 |
+| | table_aware_v1 | 64 | 7 | 0 | 26 | no label | 27/30/7 |
+| | hybrid | 20 | 0 | 6 | 2 | no label | 3/6/11 |
+| | hybrid_v2 | 33 | 7 | 0 | 0 | no label | 6/16/11 |
+| 2411.07396v1 | five_query | 50 | 2 | 0 | 11 | no | 50/0/0 |
+| | table_aware_v1 | 55 | 9 | 0 | 11 | no | 55/0/0 |
+| | hybrid | 50 | 4 | 8 | 6 | yes | 29/12/9 |
+| | hybrid_v2 | 49 | 14 | 0 | 1 | yes | 30/5/14 |
+
+The bibliography and fragment counts use the same rule `hybrid_v2` filters
+on, so its zeros hold by construction. A separate scan of every
+`hybrid_v2`-delivered chunk for any citation cue found 8 hits, all body text:
+table rows, in-text citations and a code URL. The one short fragment for
+`2411.07396v1` is the word-capped final chunk. All modes still deliver the
+Attention Table 2 BLEU probes. Rebuilding the index changed two tie or cutoff
+positions: `five_query` and `table_aware_v1` picked different identical
+one-word "this" chunks on `1706.03762v7` (delivered sets unchanged), and
+`hybrid` swapped chunks 51 and 87 at the top-50 cutoff on `2411.07396v1`.
+Report: `docs/evidence/retrieval_comparison_v2.json`; run-01 evidence is kept.
+
+Tests: `python -m pytest -q` in the clean 3.11.6 venv with the offline
+variables: 195 passed in 19.04 s (190 before, plus 5 new unit tests on
+fixture chunks and index doubles). `git diff --check` is clean.
+
+Limits: there are still no relevance labels, so these are proxies, not
+accuracy. The detector was tuned on these three papers. `hybrid_v2` is not
+the default and has not been run through the LLM extraction path.
+
+Next action: decide whether to measure `hybrid_v2` against `table_aware_v1` in
+the Kaggle accuracy harness. Then continue item 4: frontend integration, after
+the user specifies the "features" scope.
+
+### Retrieval-only comparison of five_query, table_aware_v1 and hybrid - 2026-12-19
+
+Branch `feat/hybrid-retriever`, created from `rest-of-the-implementations` at
+`915bf13`. Added `scripts/compare_retrieval.py`. No LLM is called. The run
+covered three public arXiv PDFs: `1706.03762v7` and the two arXiv papers in
+the six-paper corpus, `2503.18174v1` and `2411.07396v1`. Each was downloaded,
+validated through the upload path and parsed with `semantic_v1`. Each was
+embedded once on CPU with the pinned BGE-M3 revision and an on-disk vector
+cache. All three retrievers searched the same Chroma index, and the same
+`current` 2500-word context decided delivery. Chunk counts reproduce the
+earlier runs: 432, 108 and 289.
+
+| Paper | Mode | Retrieved | Delivered | Table chunks delivered | Bibliography/appendix ("references") delivered |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1706.03762v7 | five_query | 133 | 70 | 6 | 1 |
+| | table_aware_v1 | 152 | 81 | 24 | 0 |
+| | hybrid | 50 | 50 | 2 | 23 |
+| 2503.18174v1 | five_query | 85 | 62 | 4 | 0 |
+| | table_aware_v1 | 88 | 64 | 7 | 0 |
+| | hybrid | 50 | 20 | 0 | 3 |
+| 2411.07396v1 | five_query | 126 | 50 | 2 | 0 |
+| | table_aware_v1 | 155 | 55 | 9 | 0 |
+| | hybrid | 50 | 50 | 4 | 18 |
+
+The chunks hybrid delivered under the "references" label were inspected.
+They are mostly bibliography entries that BM25 matched on generic query words
+in citation titles, such as "evaluation", "benchmark" and "survey". The rest
+are appendix fragments that the parser also labels as references.
+five_query and table_aware_v1 assemble chunks in source order up to 2500
+words. They delivered no chunk from the final third of two papers, and no
+`conclusion` chunk from `2411.07396v1`. Hybrid delivers in score order and
+reached the conclusion. All three modes delivered the Table 2 BLEU probe
+chunks (28.4 and 41.8) for `1706.03762v7`. These probes are agent-checked,
+not independent gold.
+
+There are no relevance labels, so these are objective proxies, not accuracy.
+The parser's section labels are coarse; for example, it labels 143 of the
+432 Attention chunks `abstract`. CPU encoding took 34.7 s and 49.4 s for 108
+and 289 chunks. The first paper's 879.9 s includes the one-time model download
+and load. The total run took 980.9 s on 16 logical CPUs, with no GPU. The
+report is `docs/evidence/retrieval_comparison.json`. PDFs, vectors and the
+index stay ignored under `outputs/retrieval-comparison/run-01/`.
+
+Conclusion: do not make hybrid the default. Next action, pending user
+decision: add an opt-in `hybrid_v2` that excludes bibliography chunks and
+adds table-link expansion. Leave `hybrid_rrf_v1` unchanged as the baseline,
+then rerun this comparison from the cache.
+
+### Persistent SQLite job queue - 2026-12-18
+
+Branch `feat/job-queue-db`, created from `rest-of-the-implementations` at
+`915bf13`. API jobs were previously held in an in-memory dict. They were lost
+on restart, and the oldest finished job was evicted once 100 had been
+created. They are now stored in SQLite at `RGPT_JOB_DB`, default
+`data/jobs.sqlite3`, which Git ignores. The new `api/jobs.py` provides
+`JobStore` and `JobWorker`:
+
+- The store opens one short-lived connection per operation, in WAL mode.
+- The worker is a single thread that claims the oldest QUEUED job inside a
+  `BEGIN IMMEDIATE` transaction.
+- Execution still holds the existing lock, so model and index work stays
+  serialized.
+- Uploaded document bytes are stored once, outside the request JSON, and
+  dropped when the job finishes.
+- QUEUED jobs resume after a restart. RUNNING jobs found when the store opens
+  become FAILED with `interrupted_by_restart` and are not re-run.
+- More than 100 QUEUED or RUNNING jobs still returns HTTP 429.
+- Added `GET /api/jobs`, newest first, filtered by `project_id` and `status`,
+  with `limit` from 1 to 200, and without result bodies.
+- `/health` reports `job_storage: sqlite`.
+
+The `Job` schema, existing routes and job status mapping are unchanged.
+`ABSTAINED` results are still reported as job status `PARTIAL`. One API
+process should own a job database.
+
+The two existing API tests used TestClient behaviour in which background tasks
+had finished by the time `POST` returned. They now poll until the job finishes
+and use a temporary job database. The new `tests/test_jobs.py` adds 7
+integration tests. They use the synthetic fixture document, TinyEncoder and
+QuotedFixtureLLM doubles with a real Chroma index. They cover a result
+surviving restart, a queued job resuming, a running job becoming
+interrupted and never re-run, the document being stored once and then dropped,
+the 429 limit and its release, store-level rejection, and list filtering and
+ordering.
+
+Validation used the Python 3.11.6 CPU environment in
+`outputs/restructure-validation/venv`. The focused API, contract and job tests
+passed 14. The full offline suite passed 197 tests in 26.69 s, with zero
+failures, errors or skips and the existing Starlette/AnyIO warning.
+
+A live restart check ran real uvicorn processes from a scratch directory, with
+`RGPT_JOB_DB` under `outputs/job-queue-validation/live/` and Ollama pointed at
+an unreachable port. The first server took 202 QUEUED, ran the job and
+finished it. The job was `PARTIAL`, because the pipeline returned `ABSTAINED`
+with `NO_ACCESSIBLE_FULL_TEXT` before any model call. After the server was
+stopped, a fresh server returned the same job and result from
+`/api/jobs/{id}` and listed it under its project. Follow-up fix: three existing tests create apps without `job_db`. Through
+the startup hook they wrote `data/jobs.sqlite3` into the working tree. An
+autouse fixture in `tests/conftest.py` now points `RGPT_JOB_DB` at a
+per-test temporary file. It sets the variable directly, not through
+monkeypatch, so the JUnit mock classification is unchanged. Rerunning the
+full suite passed 197 tests, created no `data/` directory, and every test
+kept the same `mocks_or_doubles` label. No model run, push, merge
+or PR. Next action: item 4, hybrid retriever and features integration for the
+product API.
+### GitHub Actions CI - 2026-12-18
+
+Branch `ci/github-actions`, created from `rest-of-the-implementations` at
+`915bf13`. The goal is that work from both contributors, the user's new
+features and Prakash's evidence pipeline, must build and pass on every push
+and PR. Added `.github/workflows/ci.yml`. It runs one backend job on Ubuntu
+with Python 3.11 and 3.13, using the install and test commands from the
+[clean offline suite](TESTING.md#clean-windows-offline-regression-suite). The
+job then starts the API and requires `/health` to return `status: ok`. There
+is no frontend job yet. The existing frontend is a demo, and the product
+frontend is not yet in this repository.
+
+The workflow has not run on GitHub, because nothing was pushed. Its `run`
+steps were extracted from the YAML and executed with the job environment in
+clean `python:3.11` (3.11.18) and `python:3.13` (3.13.18) Linux containers,
+using Docker Desktop on WSL2. Each run used a fresh clone of this branch and
+of `chore/repo-restructure`, so both layouts were covered. Installed versions
+were CPU torch 2.8.0, Transformers 4.55.2, tokenizers 0.21.4 and Chroma 1.1.1.
+`pip check` passed.
+
+The first attempt showed a workflow defect: pytest does not create the parent
+of `--basetemp`, so 64-65 tests errored at setup. This is the same
+missing-parent issue recorded on 2026-11-15. The workflow now creates
+`.pytest-tmp` and `test-results` first. The second attempt was invalid,
+because two containers shared one checkout and their pytest temp directories
+collided. On GitHub each matrix job has its own checkout. In the third
+attempt, each run had its own copy. The current layout passed 190 tests and
+the research/ layout passed 192, on both Python versions. Every run had zero
+failures, errors or skips and the existing Starlette/AnyIO warning, and every
+`/health` check returned `ok`. Logs from all three attempts are in
+`outputs/ci-validation/`. No push, merge or PR. Next action: push the branches
+with approval so the workflow runs on GitHub, then start `feat/job-queue-db`.
+
+### Repository restructure: experiment code moved to research/ - 2026-12-10
+
+This completes the restructure on `chore/repo-restructure`. The previous
+commit, `8af4d54`, moved the documents. This step moved `kaggle/` to
+`research/kaggle/`, `scripts/` to `research/scripts/`, and
+`configs/accuracy_eval_v1.json` and `configs/six_paper_level2.json` to
+`research/configs/`. `research/` is now a Python package, so commands run as
+`python -m research.scripts.<name>` and `python -m research.kaggle.<name>`.
+The repository no longer has a top-level `kaggle` package that shadows the
+PyPI library of the same name. `configs/staging_config.yaml` and
+`docs/SOURCE_MANIFEST.json` stay where they were because code reads them by
+path. All notebooks, configs and the other unchanged modules are
+byte-identical renames.
+
+Code changes follow the move only. Import paths changed in the moved code and
+in five test files. The two exporters now archive `research/__init__.py`,
+`research/kaggle`, `research/scripts` and `research/configs`. In the CUDA 13
+runtime profile, `requirements_file` is now
+`research/kaggle/requirements-kaggle-cu130.txt`. `six_paper` resolves the
+repository root two levels up.
+
+Packages exported before this move (v2-v4) still archive the runner at
+top-level `kaggle/`. `research.scripts.build_recovery_notebook` now detects the
+layout from the archive's bootstrap member. For a legacy package, a one-off
+check built a synthetic package in `outputs/restructure-validation/scratch/`
+and rendered it with both generators. The notebook and cell instructions were
+identical to the output of the pre-move generator from `8af4d54`. Two new
+regression tests cover the legacy layout and an archive with no bootstrap
+module. The committed v2-v4 notebooks were not edited. Both Kaggle guides note
+which module paths apply to old and new packages.
+
+Commands, paths and links were updated in README, the current `docs/` files and
+the Kaggle guides. `research/README.md` maps old paths to new ones. Validation
+used the same Python 3.11.6 CPU environment as the previous entry. The full
+offline suite passed 190 tests after the move, then 192 after the two
+regression tests were added, in 28.01 s. Both runs had zero failures, errors or
+skips and the one existing Starlette/AnyIO warning. Nine moved entry points ran
+`--help` successfully. A code archive built from the exporters' file list
+contained 88 members and no reports, evidence or annotations. Imported from its
+extracted root, `research.kaggle.run_inference`, `environment`, `bootstrap` and
+`run_accuracy` all loaded. 103 Python files parse and `git diff --check` is
+clean. No live model, GPU, Kaggle run, push, merge or PR. Next action: review
+the branch, then start `ci/github-actions`.
+
+### Repository restructure: research record moved to research/ - 2026-12-10
+
+Branch `chore/repo-restructure`, created from `rest-of-the-implementations`
+at `915bf13`. The agreed scope was documentation only. Moved 16 dated reports
+from `docs/` to `research/reports/`, plus `docs/evidence/`,
+`docs/annotations/` and `docs/examples/` to `research/evidence/`,
+`research/annotations/` and `research/examples/`. In total, 55 tracked files
+moved with `git mv`. Of these, 54 are byte-identical renames. `REVIEW_STATUS.md`
+changed only in its relative links. `kaggle/`, `scripts/`, `configs/`, the
+service code, the tests and `docs/SOURCE_MANIFEST.json` did not move.
+Moving them would change imports, tests and the Kaggle code-package layout,
+so that is left for a separate step.
+
+Updated relative links and plain-text paths in the current documents:
+README, the remaining `docs/` files and `kaggle/*.md`. Changed the
+`scripts.record_tests` default output to `research/evidence/test_results.json`.
+This entry log, the moved reports, the evidence JSON and the committed
+notebooks keep their original path wording as history.
+`research/README.md` maps the original paths to the new ones.
+
+No `.venv` or `.venv-gpu` exists in this clone, and only Python 3.11.6 is
+installed. A fresh environment was created in
+`outputs/restructure-validation/venv`. It followed the
+[clean offline steps](TESTING.md#clean-windows-offline-regression-suite)
+but used `py -3.11` instead of 3.13.6, with CPU PyTorch 2.8.0+cpu,
+Transformers 4.55.2 and tokenizers 0.21.4. `pip check` passed. The full
+offline suite passed 190 tests in 41.21 s before the move and 190 tests in
+20.22 s after it. Both runs had zero failures, errors or skips and the one
+existing Starlette/AnyIO warning. JUnit files are in
+`outputs/restructure-validation/scratch/`. After the move, 102 tracked Python
+files parse and `git diff --check` is clean. The only relative Markdown links
+that do not resolve point to the ignored local files `data/live/document.pdf`
+and `outputs/semantic/attention-v7-page8.png`. Those links were the same before
+the move. No push, merge or PR. Next action: review this branch, then start
+`ci/github-actions`.
+
 ### Checkpoint isolation and clean test reproduction - 2026-12-09
 
 New six-paper checkpoints record the run ID, canonical paper ID, approved

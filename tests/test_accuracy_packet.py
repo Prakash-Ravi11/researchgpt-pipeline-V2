@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from pipeline.extraction.selection import relationship_context
-from scripts.replay_accuracy_packet import replay
+from research.scripts.replay_accuracy_packet import replay
 from tests.test_accuracy_evidence import parsed
 
 
@@ -26,7 +26,7 @@ def test_same_packet_schema_and_host_verifier_support_remote_replay():
 
 
 def test_private_input_manifest_path_and_hash_guards(tmp_path):
-    spec=importlib.util.spec_from_file_location('accuracy_remote',Path('kaggle/run_accuracy.py'))
+    spec=importlib.util.spec_from_file_location('accuracy_remote',Path('research/kaggle/run_accuracy.py'))
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
     data=b'fixture';(tmp_path/'document.pdf').write_bytes(data)
     entry={'relative_path':'document.pdf','document_sha256':hashlib.sha256(data).hexdigest()}

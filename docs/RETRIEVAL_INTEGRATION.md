@@ -9,7 +9,7 @@ metric and nullable unit; relations and spans support citation navigation.
 Returned scientific_tuple.dataset is a compatibility alias of benchmark, not
 the language code. review_status remains needs_human_review until human review.
 
-For remote generation, register the original package using scripts.inference_package
+For remote generation, register the original package using research.scripts.inference_package
 register. POST /api/inference/import with project_id, package_id and base64
 result.zip. Unknown registered input returns404; malformed archives return422;
 integrity/schema/config failures return explicit EXTRACTION_FAILED with FAILED
@@ -18,7 +18,7 @@ AMBIGUOUS or UNAVAILABLE. The raw upload is retained separately. Existing
 /api/jobs polling remains available for local jobs; remote reported completion
 is in trace.remote_execution_metadata and is not a trusted verification verdict.
 
-The realistic controlled response example is docs/examples/semantic_import_response.json:
+The realistic controlled response example is research/examples/semantic_import_response.json:
 one accepted41.8 tuple plus a withheld numerical prose selection. It is explicitly
 fixture output with unmeasured counters, not a successful Kaggle run. Render only
 returned findings as machine-verified and show human-review state separately.
@@ -44,6 +44,14 @@ is configurable; hybrid keeps canonical IDs/RRF scores and optional injected
 reranker. Read-only teammate inspection confirms its config-bound cross-encoder,
 prefix merge and synthetic IDs still need this adapter, not a whole-app import.
 
+`hybrid_v2` is opt-in. It runs the same RRF fusion after excluding bibliography
+entries and fragments under four words (table-linked chunks are never
+excluded), then adds linked table parts next to each selected table seed in
+source order. The trace records every exclusion in `retrieval_exclusions`
+(`bibliography_entry` or `short_fragment`) and every added part in
+`retrieval_expansion`. `hybrid` (`hybrid_rrf_v1`) is unchanged. See
+`research/evidence/retrieval_comparison_v2.json` for the measured comparison.
+
 Process response includes evidence_bundles. Each bundle has source-alignment
 and human-review states, parser/version/document hash and linked spans. Navigate
 each span using reference.paper_id/chunk_id/block_id/page_or_node and original
@@ -61,11 +69,14 @@ expand EN-DE/EN-FR aliases silently. All supporting refs must remain navigable.
 
 For progress, POST /api/jobs and poll /api/jobs/{id}; QUEUED/RUNNING are coarse
 process states, not invented per-stage completion percentages. Terminal results
-contain stage timings/status/errors. Jobs remain in-memory; authentication,
-durability, deployment and actual frontend migration are teammate work.
+contain stage timings/status/errors. Jobs persist in SQLite and survive
+restarts. QUEUED jobs resume. A job interrupted while RUNNING becomes FAILED
+with error `interrupted_by_restart`. GET /api/jobs lists jobs by project_id or
+status, without results. Authentication, deployment and the actual frontend
+migration remain teammate work.
 The executed fixture tests demonstrate verified multi-span results, wrong
 source/version rejection and compatible API serialization. Real API results
-are separately recorded in ACCURACY_REPORT.md; no frontend integration claimed.
+are separately recorded in research/reports/ACCURACY_REPORT.md; no frontend integration claimed.
 
 The implementation is operational through the existing FastAPI process/job
 routes and the fixture HTTP flow. No teammate frontend migration is included.
@@ -98,7 +109,7 @@ hosted requests cannot silently substitute another generation policy.
 | chunk | Complete shared Chunk; canonical paper/chunk/block IDs and original text |
 | rank | Order returned by the adapter, starting at 1 |
 | score, score_kind | Cosine similarity, RRF, or null/unscored_link; never mix scales |
-| strategy | five_query, hybrid, or table_link_expansion_v1 |
+| strategy | five_query, hybrid, hybrid_v2, or table_link_expansion_v1 |
 | query | Query responsible for the best observed dense score, when applicable |
 
 `pipeline.retrieval.retrievers.scored_records` converts returned chunks and

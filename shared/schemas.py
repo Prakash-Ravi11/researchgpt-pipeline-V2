@@ -217,10 +217,15 @@ class ExtractedPaper(Contract):
 class Job(Contract):
     job_id: str
     project_id: str
-    status: Literal["QUEUED", "RUNNING", "COMPLETE", "PARTIAL", "FAILED"] = "QUEUED"
+    status: Literal["QUEUED", "RUNNING", "WAITING_KAGGLE", "COMPLETE", "PARTIAL", "FAILED"] = "QUEUED"
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     result: ExtractedPaper | None = None
     error: str | None = None
+    started_at: datetime | None = None
+    # Pipeline step of a RUNNING job (see pipeline.service.PIPELINE_STEPS) and
+    # when it began; the last step reached is kept after the job finishes.
+    stage: str | None = None
+    stage_at: datetime | None = None
 
 
 class LLMResponse(Contract):

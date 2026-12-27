@@ -1,0 +1,21 @@
+# Build context: only what the two Dockerfiles copy.
+.git
+.github
+**/__pycache__
+**/*.py[cod]
+.pytest-tmp
+.venv*
+data
+outputs
+research
+kaggle
+scripts
+tests
+docs
+*.egg-info
+frontend/node_modules
+frontend/dist
+.env
+.env.*
+**/*.pdf
+**/*.sqlite3

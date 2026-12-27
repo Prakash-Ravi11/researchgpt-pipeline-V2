@@ -12,7 +12,7 @@ from shared.schemas import LLMResponse
 from pipeline.extraction.prompt import FIELDS
 
 
-def extraction_schema(user: str, max_candidates_per_field: int | None = None) -> dict:
+def extraction_schema(user: str, max_candidates_per_field: int | None = None, fields: tuple[str, ...] = FIELDS) -> dict:
     """Constrain complete source IDs; never repair shorthand IDs after generation.
 
     Ollama accepts a JSON Schema in format (official structured-outputs docs).
@@ -31,12 +31,12 @@ def extraction_schema(user: str, max_candidates_per_field: int | None = None) ->
         "required": ["value", "evidence_span", "chunk_id"], "additionalProperties": False}
     if max_candidates_per_field is not None and max_candidates_per_field < 1:
         raise ValueError("candidate budget must be positive")
-    arrays = {f: {"type": "array", "items": candidate} for f in FIELDS}
+    arrays = {f: {"type": "array", "items": candidate} for f in fields}
     if max_candidates_per_field is not None:
         for field in arrays.values():
             field["maxItems"] = max_candidates_per_field
     return {"type": "object", "properties": arrays,
-            "required": list(FIELDS), "additionalProperties": False}
+            "required": list(fields), "additionalProperties": False}
 
 
 def parse_object(text: str) -> dict:
@@ -49,35 +49,92 @@ def parse_object(text: str) -> dict:
     return result
 
 
+def complete_fields(text: str) -> tuple[dict, list[str]]:
+    """The fields a cut-off JSON answer finished, and their names in order.
+
+    The answer is one object of field arrays ({"a": [...], "b": [...], ...}).
+    Only arrays that were closed before the cut are kept; the field being
+    written when the output stopped, and every later one, are dropped whole.
+    Raises ValueError when no field was finished."""
+    text = text.strip()
+    if text.startswith("```"):
+        text = text.split("\n", 1)[1] if "\n" in text else ""
+    depth, in_string, escaped, cut = 0, False, False, None
+    for i, ch in enumerate(text):
+        if in_string:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_string = False
+        elif ch == '"':
+            in_string = True
+        elif ch in "{[":
+            depth += 1
+        elif ch in "}]":
+            depth -= 1
+            if depth == 1 and ch == "]":
+                cut = i + 1          # a top-level field array just closed
+            elif depth == 0:
+                break
+    if cut is None:
+        raise ValueError("cut-off model output finished no field")
+    result = json.loads(text[:cut] + "}")
+    if not isinstance(result, dict):
+        raise ValueError("model output is not a JSON object")
+    return result, list(result)
+
+
 class OllamaClient:
     def __init__(self, model: str = "qwen2.5:7b", base_url: str = "http://localhost:11434",
                  num_ctx: int = 8192, output_tokens: int = 768, timeout: float = 120, observer=None,
-                 max_candidates_per_field: int | None = None, schema_factory=None):
+                 max_candidates_per_field: int | None = None, schema_factory=None,
+                 keep_complete_fields: bool = False, transport=None):
         self.model, self.base_url, self.num_ctx = model, base_url.rstrip("/"), num_ctx
         self.output_tokens, self.timeout = output_tokens, timeout
         self.observer = observer
         self.max_candidates_per_field = max_candidates_per_field
         self.schema_factory = schema_factory or extraction_schema
+        self.fields = FIELDS  # the pipeline sets this for non-baseline field sets
+        # Opt-in: when the output hits the token limit, keep the fields that were
+        # finished instead of failing (the baseline rejects any cut-off output).
+        self.keep_complete_fields = keep_complete_fields
+        # Optional callable(payload) -> Ollama response JSON, used instead of
+        # the HTTP call (see pipeline.extraction.remote for the Kaggle runner).
+        self.transport = transport
 
     def complete(self, system: str, user: str) -> LLMResponse:
         started = time.perf_counter()
         if self.max_candidates_per_field is not None and self.schema_factory is extraction_schema:
             system += f"\nReturn at most {self.max_candidates_per_field} concise source quotation(s) per field. Prefer the shortest complete supporting sentence."
         payload = {"model": self.model, "stream": False,
-            "format": self.schema_factory(user, self.max_candidates_per_field), "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            "format": (extraction_schema(user, self.max_candidates_per_field, fields=self.fields)
+                       if self.schema_factory is extraction_schema
+                       else self.schema_factory(user, self.max_candidates_per_field)), "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
             "options": {"temperature": 0, "seed": 42, "num_ctx": self.num_ctx, "num_predict": self.output_tokens}}
         if self.observer:
             self.observer("request", payload)
-        r = requests.post(self.base_url + "/api/chat", json=payload, timeout=self.timeout)
-        r.raise_for_status()
-        data = r.json()
+        if self.transport is not None:
+            data = self.transport(payload)
+        else:
+            r = requests.post(self.base_url + "/api/chat", json=payload, timeout=self.timeout)
+            r.raise_for_status()
+            data = r.json()
         if self.observer:
             self.observer("response", data)
-        if not data.get("done") or data.get("done_reason") == "length":
+        cut_off = data.get("done") and data.get("done_reason") == "length"
+        if not data.get("done") or (cut_off and not self.keep_complete_fields):
             raise ValueError("incomplete model output")
-        return LLMResponse(content=parse_object(data["message"]["content"]), provider="ollama", model=self.model,
+        extra = {}
+        if cut_off:
+            content, finished = complete_fields(data["message"]["content"])
+            extra = {"output_cut_off": True, "finished_fields": finished}
+        else:
+            content = parse_object(data["message"]["content"])
+        return LLMResponse(content=content, provider="ollama", model=self.model,
             prompt_tokens=data.get("prompt_eval_count"), completion_tokens=data.get("eval_count"),
-            finish_reason=data.get("done_reason"), latency_ms=(time.perf_counter() - started) * 1000)
+            finish_reason=data.get("done_reason"), latency_ms=(time.perf_counter() - started) * 1000, **extra)
 
 
 class HostedClient:

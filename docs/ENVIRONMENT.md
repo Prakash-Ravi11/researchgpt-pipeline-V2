@@ -3,31 +3,31 @@
 Kaggle recovery v4 uses a separate remote profile, not a Windows environment
 change. Local tests remain .venv-gpu CPython3.13.6/torch2.8.0+cu126. Saved run02
 records torch2.11.0+cu130/bitsandbytes0.50.2; Python3.13 is user-reported because
-old execution metadata omitted it. New kaggle/runtime-cu130.json requires the
+old execution metadata omitted it. New research/kaggle/runtime-cu130.json requires the
 observed Torch/CUDA pair and uses only an eight-wheel working-directory overlay,
 without replacing base Torch or NumPy or invoking ensurepip. Actual dependency,
 interpreter and GPU/NF4 checks run in fresh child processes and must pass before
 weights. Linux wheels/declared requirements are inspected, not clean-runtime
 validated. Local .venv/.venv-gpu/global packages/requirements-gpu.lock unchanged.
-See KAGGLE_RECOVERY_REPORT.md, kaggle/requirements-kaggle-cu130.txt and
-KAGGLE_RECOVERY_CELLS.md. The older profiles below remain historical evidence.
+See research/reports/KAGGLE_RECOVERY_REPORT.md, research/kaggle/requirements-kaggle-cu130.txt and
+research/reports/KAGGLE_RECOVERY_CELLS.md. The older profiles below remain historical evidence.
 
 Semantic/offload uses the exact same local .venv-gpu interpreter and validated
 requirements-gpu.lock. No global/old-environment changes or framework installs.
 Already installed jsonschema4.26.0 is now a direct project dependency.144-test
 consolidation,33 targeted scope checks and pip check pass separately.
 Versioned export/import commands and isolated remote installation are in
-kaggle/INFERENCE.md. The final private portable archive is
+research/kaggle/INFERENCE.md. The final private portable archive is
 outputs/semantic/inference-input-v2.zip; no PDF/model/index/credential is included.
 Remote model/environment execution remains NOT EXECUTED, not locally validated.
 
 Accuracy-v1 uses the same local `.venv-gpu` and unchanged validated lock.
 No new Windows framework/global installation. Local consolidated tests110 pass;
 post-fix targeted20 pass separately. Actual new API run fails at the bounded
-Qwen deadline; do not describe it as successful extraction. See ACCURACY_REPORT.md.
+Qwen deadline; do not describe it as successful extraction. See research/reports/ACCURACY_REPORT.md.
 
 Remote isolated parser/extractor setup, exact candidate requirements/model
-commits, private input mounts and local replay are in `kaggle/README.md`.
+commits, private input mounts and local replay are in `research/kaggle/README.md`.
 Prepared artifacts: `outputs/accuracy/matched-reviewed-scope-package` (code.zip,
 packet.json, input-manifest.json, artifact-sha256.json). This is local export,
 not Kaggle execution; source text in the packet requires private handling.
@@ -45,10 +45,10 @@ are:
 
 ```powershell
 & '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m pytest -p no:cacheprovider tests -q --tb=short --junitxml=outputs/sprint/final-pytest.xml
-& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m scripts.record_tests outputs/sprint/final-pytest.xml --output docs/evidence/sprint_tests.json
-& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m scripts.evaluate --output outputs/sprint/fixture_evaluation.json
-& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m scripts.sprint_checkpoint --output outputs/sprint/checkpoint
-& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m scripts.validate_real_paper --output outputs/sprint/gpu-bounded-table-v1 --device cuda --generation-profile bounded --representation-profile table_context_v1 --retrieval table_aware_v1 --context table_aware_v1 --full-rank-trace
+& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m research.scripts.record_tests outputs/sprint/final-pytest.xml --output research/evidence/sprint_tests.json
+& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m research.scripts.evaluate --output outputs/sprint/fixture_evaluation.json
+& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m research.scripts.sprint_checkpoint --output outputs/sprint/checkpoint
+& '.\.venv-gpu\Scripts\python.exe' -X utf8 -B -m research.scripts.validate_real_paper --output outputs/sprint/gpu-bounded-table-v1 --device cuda --generation-profile bounded --representation-profile table_context_v1 --retrieval table_aware_v1 --context table_aware_v1 --full-rank-trace
 ```
 
 The real runner refuses an existing output directory. For a separately
@@ -97,7 +97,7 @@ All commands run from the V2 root; quotes preserve the exact path with spaces.
 The initial direct official-index torch download stalled and was interrupted. The optional checked-range downloader fetched exactly the same official CPython 3.13/Windows CUDA wheel; 2,915,433,376 bytes, expected/actual SHA-256 both `3aa7da5cc6b7df0e8c0754dea339bd31cd21b5620e84f53b2ac4be47e8bb2179`.
 
 ```powershell
-.venv-gpu\Scripts\python.exe -B -m scripts.download_recovery_wheel
+.venv-gpu\Scripts\python.exe -B -m research.scripts.download_recovery_wheel
 .venv-gpu\Scripts\python.exe -m pip install 'outputs/recovery/wheels/torch-2.8.0+cu126-cp313-cp313-win_amd64.whl' --index-url https://pypi.org/simple
 ```
 
@@ -105,7 +105,7 @@ Only .venv-gpu is written by these installers; downloaded wheels/logs stay ignor
 
 ## Validated native and embedding results
 
-- `pip check`: no broken requirements. `scripts.probe_recovered_environment` imports NumPy, torch, sentence-transformers, ONNX and Chroma, and verifies an actual CUDA matrix product on RTX 3050 compute capability 8.6. CUDA build 12.6, driver 581.86. Loaded OpenMP runtime/stub paths belong only to .venv-gpu/torch/lib; no conda site-package inheritance. Probe's first reporting attempt used NumPy mode `dict` instead of installed API's `dicts`; corrected reporting-only error, then CUDA probe passed. This was neither OpenMP nor OOM.
+- `pip check`: no broken requirements. `research.scripts.probe_recovered_environment` imports NumPy, torch, sentence-transformers, ONNX and Chroma, and verifies an actual CUDA matrix product on RTX 3050 compute capability 8.6. CUDA build 12.6, driver 581.86. Loaded OpenMP runtime/stub paths belong only to .venv-gpu/torch/lib; no conda site-package inheritance. Probe's first reporting attempt used NumPy mode `dict` instead of installed API's `dicts`; corrected reporting-only error, then CUDA probe passed. This was neither OpenMP nor OOM.
 - Runtime packages: torch 2.8.0+cu126; NumPy 2.2.6; sentence-transformers 5.1.1; transformers 4.55.2; tokenizers 0.21.4; Chroma 1.1.1; ONNX Runtime CPU 1.31.1. FlagEmbedding, MKL-service and ONNX Runtime GPU are not installed/required in this environment. `requirements-gpu.lock` pins all 108 installed distributions and official CUDA index.
 - Cached BGE revision is unchanged (`5617a9f61b028005a4858fdac845db406aefb181`), with CLS pooling from its actual 1_Pooling/config.json, normalized embeddings, max_seq_length=1024. No new weights downloaded.
 - First actual paper run: GPU embeddings **432 x 1024**, finite, norms 0.999756–1.000463; document encode including load/measurement 16,617.43 ms. Five actual query embeddings use the same model/encoder, each 1 x 1024. Fresh Chroma count 432, IDs and full metadata round-trip exact; separate control collection stays empty.
@@ -122,7 +122,7 @@ Raw snapshots, actual provider request/response, index IDs/metadata, and per-pha
 Command (exact recovered interpreter verified inside the runner):
 
 ```powershell
-.venv-gpu\Scripts\python.exe -B -m scripts.validate_real_paper --output outputs/recovery/gpu-current-03-bounded --device cuda --context current --output-tokens 2048 --max-candidates 1 --cpu-check
+.venv-gpu\Scripts\python.exe -B -m research.scripts.validate_real_paper --output outputs/recovery/gpu-current-03-bounded --device cuda --context current --output-tokens 2048 --max-candidates 1 --cpu-check
 ```
 
 The second uncapped 2048-token attempt also ended in length truncation, so the tested optional candidate-volume bound was added. Its JSON-schema regression failed before implementation and passes afterwards; default generation remains uncapped/768. The bounded diagnostic completed with stop: **5471 prompt / 1849 generated tokens**, same 8192 context window, no runtime errors, PARTIAL structured output. Raw actual candidates are verified without replay or repair. All attempted runs and failed packets are retained under outputs/recovery.
@@ -133,7 +133,7 @@ BGE encode including load/measurement 14.467 seconds; indexing 14.954 seconds; O
 
 Actual BGE token lengths: min 3, median 7, p95 101.45, max 256, mean 25.30; none clipped at embedding limit 1024. These are BGE-tokenizer lengths, not estimates of Qwen tokens. Retrieval union 134 chunks; 67 delivered, 67 dropped, one partial. Context 2500 words. Actual Qwen usage is supplied by the service above.
 
-Nine generated candidates: one qualitative future_scope excerpt returned; eight withheld, zero verified numerical tuples. Independently validated scientific accuracy is NOT established. Full classification and limitations: RECOVERY_REPORT.md.
+Nine generated candidates: one qualitative future_scope excerpt returned; eight withheld, zero verified numerical tuples. Independently validated scientific accuracy is NOT established. Full classification and limitations: research/reports/RECOVERY_REPORT.md.
 
 ## Reproduce from the validated lock
 
@@ -142,10 +142,10 @@ Nine generated candidates: one qualitative future_scope excerpt returned; eight 
 ```powershell
 .venv-gpu\Scripts\python.exe -m pip install -r requirements-gpu.lock
 .venv-gpu\Scripts\python.exe -m pip check
-.venv-gpu\Scripts\python.exe -B -m scripts.probe_recovered_environment
+.venv-gpu\Scripts\python.exe -B -m research.scripts.probe_recovered_environment
 .venv-gpu\Scripts\python.exe -B -m pytest -p no:cacheprovider tests -q --junitxml=outputs/recovery/recovered-pytest.xml
 ```
 
 If the single-stream CUDA transfer stalls, first use the checked-range downloader and install its verified wheel, then install the lock (the exact torch version is already satisfied). Scientific model files remain outside Git in the existing cache. Never use the original .venv for the recovered GPU path or a global pip command.
 
-Final full suite: **75 passed, 0 failed, 0 skipped, 1 Starlette/AnyIO deprecation warning in 4.16s**. No dependency changes were made merely to suppress that warning. Both `.venv` and global Python remain unchanged. Raw execution/probe/install/test traces stay in ignored outputs; compact evidence is in docs/evidence/recovery_*.json. No push, merge, PR or 60-paper rerun.
+Final full suite: **75 passed, 0 failed, 0 skipped, 1 Starlette/AnyIO deprecation warning in 4.16s**. No dependency changes were made merely to suppress that warning. Both `.venv` and global Python remain unchanged. Raw execution/probe/install/test traces stay in ignored outputs; compact evidence is in research/evidence/recovery_*.json. No push, merge, PR or 60-paper rerun.
